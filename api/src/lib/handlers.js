@@ -7,7 +7,7 @@ const { feeBreakdown, gbp } = require("./money");
 const { trendFor } = require("./trending");
 const { newGroupId, newResearcherId } = require("./ids");
 const { scoreFor, yearsBack } = require("./ranking");
-const { lookup: lookupDoi } = require("./crossref");
+const { lookup: lookupDoi, citationCounts } = require("./crossref");
 const { FIELDS, POSITIONS, COUNTRY_NAMES, DISCIPLINES, EVENT_TYPES } = require("./lists");
 // A short bio is a paragraph or two, not a CV.
 const BIO_WORDS = 300;
@@ -410,7 +410,7 @@ async function normalizeGroup(repo, b) {
     summary: V.str(b.summary, "One-line summary", { required: true, max: 180 }),
     about: V.str(b.about, "About the group", { required: true, max: 3000 }),
     focus: V.list(b.focus, "Research focus", 12).map((f) => V.str(f, "Research focus area", { max: 40 })).filter(Boolean),
-    // Citations aren't typed in: they're summed from members' OpenAlex figures when the page is drawn.
+    // Citations aren't typed in: they're summed from members' own figures when the page is drawn.
     grants: V.int(b.grants, "Active grants", { min: 0, max: 1000 }) ?? 0,
     publications: V.list(b.publications, "Publications", 200).map((raw, i) => {
       const p = raw || {};
@@ -687,44 +687,68 @@ async function rorSearch({ repo, principal, params, query, http = defaultHttp })
 
 /* ---------- publication stats ---------- */
 /**
- * Publication figures come from OpenAlex (free, open, and keyed to ORCID).
- * Google Scholar has no API and forbids automated access, so a researcher's
- * Scholar profile is shown as a link only.
+ * Refreshing the published record.
+ *
+ * The figures are worked out here from the papers on the profile, not fetched from an
+ * author-level service. Crossref is asked only for the one field that moves — how many
+ * times each DOI has been cited — and the rest is arithmetic. That keeps the whole
+ * published record on a single free source with no key and no quota, and means every
+ * researcher here is measured the same way, which is what the comparison bars rest on.
+ *
+ * It also means the figures describe the papers a researcher has listed rather than a
+ * whole career. That is the honest reading of what the platform can see, and the profile
+ * says as much next to them.
+ *
+ * Google Scholar has no API and forbids automated access, so a researcher's Scholar
+ * profile is shown as a link only.
  */
-const OPENALEX = "https://api.openalex.org";
-async function fetchScholar({ repo, principal, body, http = defaultHttp, now = Date.now() }) {
+function hIndexOf(counts) {
+  // The largest h where h papers have at least h citations each.
+  const desc = [...counts].sort((x, y) => y - x);
+  let h = 0;
+  while (h < desc.length && desc[h] >= h + 1) h++;
+  return h;
+}
+
+async function fetchScholar({ repo, principal, body, counts = citationCounts, now = Date.now() }) {
   const me = await needResearcher(repo, principal);
+  // The ORCID stays on the profile as an identifier and a link; nothing is fetched from it.
   const orcid = V.orcid(body?.orcid ?? me.orcid);
-  if (!orcid) throw bad("Add your ORCID iD first, so we look up the right person.");
-  const mailto = process.env.OPENALEX_MAILTO ? `?mailto=${encodeURIComponent(process.env.OPENALEX_MAILTO)}` : "";
-  let a;
-  try { a = await http(`${OPENALEX}/authors/orcid:${orcid}${mailto}`); }
-  catch (e) {
-    if (e && e.status === 404) throw new HttpError(404, "OpenAlex has no author with that ORCID yet. It can take a while for new records to appear.");
-    throw new HttpError(502, "Couldn't reach OpenAlex just now. Try again in a moment.");
+  const pubs = me.publications || [];
+  if (!pubs.length) throw bad("Add a publication by DOI first — the figures are worked out from the papers on your profile.");
+
+  let fresh;
+  try {
+    fresh = await counts(pubs.map((p) => p.doi));
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(502, "Couldn't reach Crossref just now. Try again in a moment.");
   }
-  const stats = a.summary_stats || {};
-  const years = (a.counts_by_year || []).filter((y) => y.year >= new Date(now).getUTCFullYear() - 2);
+
+  const at = today(now);
+  // Counts that came back are updated and stamped; a DOI Crossref didn't answer for keeps
+  // the number it had, rather than dropping to zero.
+  const publications = pubs.map((p) => {
+    const got = fresh.get(String(p.doi || "").toLowerCase());
+    return typeof got === "number" ? { ...p, citations: got, citedAt: at } : p;
+  });
+
+  const cites = publications.map((p) => (typeof p.citations === "number" ? p.citations : 0));
+  const thisYear = new Date(now).getUTCFullYear();
   const metrics = {
-    source: "OpenAlex",
-    authorId: String(a.id || "").replace("https://openalex.org/", ""),
-    name: a.display_name || "",
-    works: a.works_count || 0,
-    citations: a.cited_by_count || 0,
-    hIndex: stats.h_index || 0,
-    i10: stats.i10_index || 0,
-    recentWorks: years.reduce((n, y) => n + (y.works_count || 0), 0),
-    recentCitations: years.reduce((n, y) => n + (y.cited_by_count || 0), 0),
-    updatedAt: today(now),
+    source: "Crossref",
+    scope: "listed",
+    works: publications.length,
+    citations: cites.reduce((t, n) => t + n, 0),
+    hIndex: hIndexOf(cites),
+    i10: cites.filter((n) => n >= 10).length,
+    recentWorks: publications.filter((p) => Number(p.year) >= thisYear - 2).length,
+    updatedAt: at,
   };
-  const doc = { ...me, orcid, metrics };
+
+  const doc = { ...me, ...(orcid ? { orcid } : {}), publications, metrics };
   await repo.upsert("researchers", doc);
   return ok(publicResearcher(doc));
-}
-async function defaultHttp(url) {
-  const res = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "HumAIn Labs (https://humain.example)" } });
-  if (!res.ok) { const e = new Error(`OpenAlex ${res.status}`); e.status = res.status; throw e; }
-  return res.json();
 }
 
 /* ---------- verification ---------- */

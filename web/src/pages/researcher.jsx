@@ -1287,8 +1287,9 @@ export function ProfileEditor({ onVerify, onScholar, onRor, onDelete }) {
           <div className="fsec">
             <h2>Publication stats</h2>
             <p className="hint">
-              Your ORCID iD lets us pull your publication and citation figures from OpenAlex, the open scholarly database. They appear as a small chart
-              on your card in the directory. Google Scholar has no public data feed, so the Scholar link above is shown as a link only.
+              Your citations, h-index and i10 are worked out from the papers you have listed above: Crossref is asked how often each DOI has been cited,
+              and the totals follow from that. Add more papers and the figures grow with them. Google Scholar has no public data feed, so the Scholar link
+              above is shown as a link only.
             </p>
             <div className="stack">
               <Field label="ORCID iD">
@@ -1316,7 +1317,7 @@ export function ProfileEditor({ onVerify, onScholar, onRor, onDelete }) {
               </p>
             ) : (
               <button type="button" className="btn btn-blue" style={{ marginTop: 12 }} onClick={onScholar}>
-                Fetch stats from OpenAlex
+                Refresh my figures
               </button>
             )}
           </div>
@@ -2008,8 +2009,8 @@ export function GroupEditor({ route, onRor, onDelete }) {
             <div className="fsec">
               <h2>Track record</h2>
               <p className="hint">
-                Members, publications, active studies and participants recruited are counted automatically. Citations are summed from your members'
-                OpenAlex figures, so each member should add their ORCID iD to their own profile.
+                Members, publications, active studies and participants recruited are counted automatically. Citations are summed from your members' own
+                figures, so each member should list their publications and refresh their figures on their own profile.
               </p>
               <div className="row2">
                 <Field label="Active grants">

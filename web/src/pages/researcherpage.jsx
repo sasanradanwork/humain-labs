@@ -966,7 +966,7 @@ export function ResearcherPage({ id, own: ownPage = false, onVerify, onScholar }
           </div>
         ) : own ? (
           <div className="st-tile pubs-stats">
-            <p className="small soft" style={{ margin: 0 }}>Link your ORCID and OpenAlex fills in citations, h-index and i10.</p>
+            <p className="small soft" style={{ margin: 0 }}>List a publication by DOI and your citations, h-index and i10 are worked out from it.</p>
             <button className="btn btn-sm" onClick={onScholar}>
               Add via ORCID
             </button>

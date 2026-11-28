@@ -79,8 +79,9 @@ export function Terms() {
 
       <h2>8. Information from outside services</h2>
       <p>
-        Publication figures come from OpenAlex, and institution details come from the Research Organization Registry (ROR). We show them as provided and
-        cannot guarantee they are complete or correct. Google Scholar profiles are shown as links only.
+        Publication records and citation counts come from Crossref, and institution details come from the Research Organization Registry (ROR). We show
+        them as provided and cannot guarantee they are complete or correct. Citation counts cover the papers a researcher has listed here, not
+        necessarily their whole career. Google Scholar profiles are shown as links only.
       </p>
 
       <h2>9. Fees</h2>
@@ -142,8 +143,9 @@ export function Privacy() {
           <strong>Research groups and studies.</strong> The details you enter, including group members who are registered researchers on the platform.
         </li>
         <li>
-          <strong>Publication figures.</strong> If you add an ORCID iD, we look up your public publication and citation figures from OpenAlex and store
-          them on your profile.
+          <strong>Publication figures.</strong> When you add a publication by DOI, we fetch its record from Crossref and store it on your profile. When
+          you refresh your figures, we ask Crossref how often each of those DOIs has been cited and work your totals, h-index and i10 out from that. An
+          ORCID iD, if you add one, is stored and displayed as an identifier; we do not fetch anything from it.
         </li>
         <li>
           <strong>Site preferences and cookies.</strong> We store your light or dark mode choice in your browser. We use only the session cookies that
@@ -171,8 +173,8 @@ export function Privacy() {
           <strong>Us.</strong> Our staff can access data to run, support and secure the service.
         </li>
         <li>
-          <strong>Service providers.</strong> Microsoft Azure hosts the site, database and email. Microsoft and GitHub handle sign-in. OpenAlex receives the
-          ORCID iD you add. The ROR registry receives what you type when you search for an institution.
+          <strong>Service providers.</strong> Microsoft Azure hosts the site, database and email. Microsoft and GitHub handle sign-in. Crossref receives
+          the DOIs you add. The ROR registry receives what you type when you search for an institution.
         </li>
       </ul>
       <p>We don't sell your information.</p>

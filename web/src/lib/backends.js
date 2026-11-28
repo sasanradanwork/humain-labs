@@ -246,34 +246,54 @@ function docBackend(store, kind) {
     },
     async fetchScholar(orcid) {
       const me = needResearcher();
+      // The same arithmetic the server does: the figures come from the papers listed on
+      // the profile, with Crossref asked only for how often each one has been cited.
       const id = String(orcid || me.orcid || "").replace(/^https?:\/\/orcid\.org\//i, "").trim();
-      if (!/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/i.test(id)) throw new UserError("ORCID iD looks like 0000-0002-1825-0097.");
-      let a;
+      if (id && !/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/i.test(id)) throw new UserError("ORCID iD looks like 0000-0002-1825-0097.");
+      const pubs = me.publications || [];
+      if (!pubs.length) throw new UserError("Add a publication by DOI first — the figures are worked out from the papers on your profile.");
+
+      const counts = new Map();
       try {
-        const res = await fetch(`https://api.openalex.org/authors/orcid:${id}`, { headers: { Accept: "application/json" } });
-        if (res.status === 404) throw new UserError("OpenAlex has no author with that ORCID yet.");
-        if (!res.ok) throw new Error("bad status");
-        a = await res.json();
+        const dois = [...new Set(pubs.map((p) => p.doi).filter(Boolean))];
+        for (let i = 0; i < dois.length; i += 40) {
+          const slice = dois.slice(i, i + 40);
+          const url =
+            "https://api.crossref.org/works?rows=" + slice.length +
+            "&select=DOI,is-referenced-by-count&filter=" +
+            slice.map((d) => `doi:${encodeURIComponent(d)}`).join(",");
+          const res = await fetch(url, { headers: { Accept: "application/json" } });
+          if (!res.ok) throw new Error("bad status");
+          const body = await res.json();
+          for (const m of (body?.message?.items) || []) {
+            if (typeof m["is-referenced-by-count"] === "number") counts.set(String(m.DOI || "").toLowerCase(), m["is-referenced-by-count"]);
+          }
+        }
       } catch (e) {
-        if (e instanceof UserError) throw e;
-        throw new UserError("Couldn't reach OpenAlex from this preview. On the deployed site the server fetches these figures.");
+        throw new UserError("Couldn't reach Crossref from this preview. On the deployed site the server fetches these figures.");
       }
-      const st = a.summary_stats || {};
+
+      const at = today();
+      const publications = pubs.map((p) => {
+        const got = counts.get(String(p.doi || "").toLowerCase());
+        return typeof got === "number" ? { ...p, citations: got, citedAt: at } : p;
+      });
+      const cites = publications.map((p) => (typeof p.citations === "number" ? p.citations : 0));
+      const desc = [...cites].sort((x, y) => y - x);
+      let h = 0;
+      while (h < desc.length && desc[h] >= h + 1) h++;
       const yr = new Date().getFullYear();
-      const years = (a.counts_by_year || []).filter((y) => y.year >= yr - 2);
       const metrics = {
-        source: "OpenAlex",
-        authorId: String(a.id || "").replace("https://openalex.org/", ""),
-        name: a.display_name || "",
-        works: a.works_count || 0,
-        citations: a.cited_by_count || 0,
-        hIndex: st.h_index || 0,
-        i10: st.i10_index || 0,
-        recentWorks: years.reduce((n, y) => n + (y.works_count || 0), 0),
-        recentCitations: years.reduce((n, y) => n + (y.cited_by_count || 0), 0),
-        updatedAt: today(),
+        source: "Crossref",
+        scope: "listed",
+        works: publications.length,
+        citations: cites.reduce((t, n) => t + n, 0),
+        hIndex: h,
+        i10: cites.filter((n) => n >= 10).length,
+        recentWorks: publications.filter((p) => Number(p.year) >= yr - 2).length,
+        updatedAt: at,
       };
-      const doc = { ...me, orcid: id.toUpperCase(), metrics };
+      const doc = { ...me, ...(id ? { orcid: id.toUpperCase() } : {}), publications, metrics };
       await store.put("researchers", doc);
       return doc;
     },

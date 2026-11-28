@@ -20,16 +20,15 @@
         "at": "2026-07-02"
       },
       "metrics": {
-        "source": "OpenAlex",
-        "authorId": "Ar1",
+        "source": "Crossref",
         "name": "Dr. Amara Nwosu",
-        "works": 64,
-        "citations": 1240,
-        "hIndex": 19,
-        "i10": 41,
-        "recentWorks": 9,
-        "recentCitations": 223,
-        "updatedAt": "2026-09-15"
+        "works": 8,
+        "citations": 185,
+        "hIndex": 6,
+        "i10": 6,
+        "recentWorks": 6,
+        "updatedAt": "2026-09-15",
+        "scope": "listed"
       },
       "scholar": "https://scholar.google.com/citations?user=EXAMPLE001AAJ",
       "orcid": "",
@@ -295,16 +294,15 @@
         "at": "2026-07-02"
       },
       "metrics": {
-        "source": "OpenAlex",
-        "authorId": "Ar2",
+        "source": "Crossref",
         "name": "Prof. Liesel Ackerman",
-        "works": 128,
-        "citations": 2310,
-        "hIndex": 27,
-        "i10": 88,
-        "recentWorks": 7,
-        "recentCitations": 415,
-        "updatedAt": "2026-09-15"
+        "works": 8,
+        "citations": 184,
+        "hIndex": 7,
+        "i10": 6,
+        "recentWorks": 4,
+        "updatedAt": "2026-09-15",
+        "scope": "listed"
       },
       "scholar": "https://scholar.google.com/citations?user=EXAMPLE002AAJ",
       "orcid": "",
@@ -565,16 +563,15 @@
         "at": "2026-07-02"
       },
       "metrics": {
-        "source": "OpenAlex",
-        "authorId": "Ar3",
+        "source": "Crossref",
         "name": "Dr. Halden Cho",
-        "works": 31,
-        "citations": 610,
-        "hIndex": 13,
-        "i10": 22,
+        "works": 8,
+        "citations": 226,
+        "hIndex": 6,
+        "i10": 5,
         "recentWorks": 6,
-        "recentCitations": 109,
-        "updatedAt": "2026-09-15"
+        "updatedAt": "2026-09-15",
+        "scope": "listed"
       },
       "orcid": "",
       "scholar": "",
@@ -1047,16 +1044,15 @@
         "at": "2026-07-02"
       },
       "metrics": {
-        "source": "OpenAlex",
-        "authorId": "Ar5",
+        "source": "Crossref",
         "name": "Dr. Rohan Mehta",
-        "works": 47,
-        "citations": 880,
-        "hIndex": 16,
-        "i10": 33,
-        "recentWorks": 11,
-        "recentCitations": 158,
-        "updatedAt": "2026-09-15"
+        "works": 9,
+        "citations": 148,
+        "hIndex": 8,
+        "i10": 8,
+        "recentWorks": 4,
+        "updatedAt": "2026-09-15",
+        "scope": "listed"
       },
       "scholar": "https://scholar.google.com/citations?user=EXAMPLE003AAJ",
       "orcid": "",
@@ -1327,16 +1323,15 @@
       "linkedin": "",
       "createdAt": "2026-07-01",
       "metrics": {
-        "source": "OpenAlex",
-        "authorId": "Ar6",
+        "source": "Crossref",
         "name": "Dr. Aiko Tanaka",
-        "works": 72,
-        "citations": 1490,
-        "hIndex": 21,
-        "i10": 52,
-        "recentWorks": 4,
-        "recentCitations": 268,
-        "updatedAt": "2026-09-15"
+        "works": 10,
+        "citations": 377,
+        "hIndex": 8,
+        "i10": 8,
+        "recentWorks": 6,
+        "updatedAt": "2026-09-15",
+        "scope": "listed"
       },
       "orcid": "",
       "scholar": "",
@@ -1591,16 +1586,15 @@
         "at": "2026-07-02"
       },
       "metrics": {
-        "source": "OpenAlex",
-        "authorId": "Ar7",
+        "source": "Crossref",
         "name": "Dr. Kofi Mensah",
-        "works": 22,
-        "citations": 310,
-        "hIndex": 9,
-        "i10": 14,
-        "recentWorks": 8,
-        "recentCitations": 55,
-        "updatedAt": "2026-09-15"
+        "works": 7,
+        "citations": 121,
+        "hIndex": 6,
+        "i10": 5,
+        "recentWorks": 4,
+        "updatedAt": "2026-09-15",
+        "scope": "listed"
       },
       "orcid": "",
       "scholar": "",
@@ -2335,16 +2329,15 @@
         "at": "2026-07-02"
       },
       "metrics": {
-        "source": "OpenAlex",
-        "authorId": "Ar10",
+        "source": "Crossref",
         "name": "Dr. Joris van Dam",
-        "works": 38,
-        "citations": 540,
-        "hIndex": 12,
-        "i10": 19,
-        "recentWorks": 5,
-        "recentCitations": 97,
-        "updatedAt": "2026-09-15"
+        "works": 12,
+        "citations": 409,
+        "hIndex": 9,
+        "i10": 9,
+        "recentWorks": 9,
+        "updatedAt": "2026-09-15",
+        "scope": "listed"
       },
       "orcid": "",
       "scholar": "",
@@ -3005,16 +2998,15 @@
         "at": "2026-07-02"
       },
       "metrics": {
-        "source": "OpenAlex",
-        "authorId": "Ar13",
+        "source": "Crossref",
         "name": "Dr. Ellen Okafor",
-        "works": 19,
-        "citations": 260,
-        "hIndex": 8,
-        "i10": 12,
-        "recentWorks": 7,
-        "recentCitations": 46,
-        "updatedAt": "2026-09-15"
+        "works": 8,
+        "citations": 465,
+        "hIndex": 7,
+        "i10": 6,
+        "recentWorks": 5,
+        "updatedAt": "2026-09-15",
+        "scope": "listed"
       },
       "orcid": "",
       "scholar": "",

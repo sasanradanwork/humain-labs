@@ -41,13 +41,17 @@ On Azure, both options use Microsoft or GitHub accounts, so there are no passwor
 
 ## Publication stats
 
-Researcher cards show a small radar chart of publication figures: publications, citations, h-index, i10-index, and output in the last three years. Each axis is scaled against the highest figure among researchers on the platform, so the shapes can be compared.
+A profile shows five publication figures: publications, citations, h-index, i10-index, and output in the last three years. Each one carries a bar scaled against the highest figure among researchers on the platform, so they can be compared.
 
-A group page's citation total is the sum of its members' OpenAlex figures, so nobody types it in. Members who haven't linked an ORCID simply don't contribute, and the page says how many of them are counted.
+The numbers are worked out from the papers a researcher has listed, not fetched from an author-level service. When they refresh, `fetchScholar` in `api/src/lib/handlers.js` asks **Crossref** how often each of their DOIs has been cited — in batches, through `citationCounts` in `api/src/lib/crossref.js` — and the totals, h-index and i10 follow from those counts. Crossref is free, needs no key and has no quota beyond its rate guidance, so there is nothing to configure.
 
-The numbers come from **OpenAlex** (`api/src/lib/handlers.js`, `fetchScholar`), which is free, open and needs no key. A researcher adds their ORCID iD, and the API looks them up at `api.openalex.org/authors/orcid:…` and stores the figures on their profile. Set `OPENALEX_MAILTO` to your contact email as an app setting to use OpenAlex's faster pool.
+This means the figures describe the papers on the profile rather than a whole career: list twelve of your thirty-eight papers and the figures cover the twelve. That is what the platform can actually see, and the profile says so next to them. It also means every researcher here is measured the same way, which is what the comparison bars rest on. Crossref's `is-referenced-by-count` only includes references deposited by Crossref members, so these counts run below what Google Scholar reports for the same paper.
 
-**Google Scholar has no public API and forbids automated access**, so a researcher's Scholar profile is stored and shown as a link only. Scraping it would risk your IP being blocked and would breach their terms. If you later want Scholar's own figures, the options are a paid third-party service such as SerpApi, or asking researchers to type the numbers in themselves.
+An ORCID iD is stored and displayed as an identifier. Nothing is fetched from it.
+
+A group page's citation total is the sum of its members' own figures, so nobody types it in. Members who haven't listed any publications simply don't contribute, and the page says how many of them are counted.
+
+**Google Scholar has no public API and forbids automated access**, so a researcher's Scholar profile is stored and shown as a link only. Scraping it would risk your IP being blocked and would breach their terms — Google sued SerpApi over exactly that in December 2025. If you later want Scholar's own figures, the honest route is asking researchers to supply their own Scholar export.
 
 ## Group identifiers
 

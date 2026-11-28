@@ -63,6 +63,41 @@ function fromMessage(doi, m) {
 }
 
 /**
+ * Current citation counts for a list of DOIs, in as few calls as Crossref allows.
+ *
+ * `is-referenced-by-count` is the one field on a publication that keeps moving, so it is
+ * the only one worth asking about again. Crossref takes an OR of DOIs in a single filter,
+ * and `select` keeps the response to the two fields that matter, so forty papers is one
+ * or two requests rather than forty.
+ */
+const BATCH = 40; // DOIs per request; the filter goes in the query string, which has a limit
+async function citationCounts(dois, fetchImpl = globalThis.fetch) {
+  const counts = new Map();
+  const list = [...new Set(dois.filter(Boolean))];
+  for (let i = 0; i < list.length; i += BATCH) {
+    const slice = list.slice(i, i + BATCH);
+    const url =
+      "https://api.crossref.org/works?rows=" +
+      slice.length +
+      "&select=DOI,is-referenced-by-count&filter=" +
+      slice.map((d) => `doi:${encodeURIComponent(d)}`).join(",");
+    let res;
+    try {
+      res = await fetchImpl(url, { headers: { Accept: "application/json", "User-Agent": "HumAIn Labs (https://humainlabs.ai)" } });
+    } catch (e) {
+      throw new HttpError(502, "Couldn't reach Crossref just now. Try again in a moment.");
+    }
+    if (!res.ok) throw new HttpError(502, `Crossref couldn't be read just now (${res.status}). Try again in a moment.`);
+    const body = await res.json();
+    for (const m of (body && body.message && body.message.items) || []) {
+      const doi = String(m.DOI || "").toLowerCase();
+      if (doi && typeof m["is-referenced-by-count"] === "number") counts.set(doi, m["is-referenced-by-count"]);
+    }
+  }
+  return counts;
+}
+
+/**
  * Look one DOI up. Throws an HttpError the person can act on, because the message goes
  * back to the form they are filling in.
  */
@@ -81,4 +116,4 @@ async function lookup(doi, fetchImpl = globalThis.fetch) {
   return fromMessage(doi, (body && body.message) || {});
 }
 
-module.exports = { lookup, fromMessage, harvard, ENDPOINT };
+module.exports = { lookup, citationCounts, fromMessage, harvard, ENDPOINT };

@@ -232,8 +232,8 @@ export function PubFigures({ m }) {
         </div>
       ))}
       <p className="pfig-note">
-        From {m.source || "OpenAlex"}, updated {fmtDate(m.updatedAt)}. Each bar is the figure against the highest among
-        researchers here.
+        From {m.source || "Crossref"}, updated {fmtDate(m.updatedAt)}
+        {m.scope === "listed" ? ", counting the papers listed below" : ""}. Each bar is the figure against the highest among researchers here.
       </p>
     </div>
   );

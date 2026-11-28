@@ -251,26 +251,6 @@ test("studies need a future closing date, and closed studies disappear", async (
   assert.equal((await run(H.apply, { repo, principal: user("p1"), body: { studyId: s.json.id, name: "A", email: "a@example.com", age: 30, country: "United Kingdom", consent: true } })).status, 410);
 });
 
-test("publication stats come from OpenAlex by ORCID", async () => {
-  const repo = fresh();
-  await verifiedProfile(repo, "u1");
-  const http = async (url) => {
-    assert.ok(url.includes("/authors/orcid:0000-0002-1825-0097"));
-    return { id: "https://openalex.org/A123", display_name: "Amrit Kaur", works_count: 12, cited_by_count: 340,
-      summary_stats: { h_index: 8, i10_index: 6 }, counts_by_year: [{ year: 2026, works_count: 3, cited_by_count: 90 }, { year: 2019, works_count: 5, cited_by_count: 10 }] };
-  };
-  const now = Date.parse("2026-09-20T00:00:00Z");
-  assert.equal((await run(H.fetchScholar, { repo, principal: user("u1"), body: { orcid: "not-an-orcid" }, http, now })).status, 400);
-  const r = await run(H.fetchScholar, { repo, principal: user("u1"), body: { orcid: "https://orcid.org/0000-0002-1825-0097" }, http, now });
-  assert.equal(r.json.metrics.citations, 340);
-  assert.equal(r.json.metrics.hIndex, 8);
-  assert.equal(r.json.metrics.recentWorks, 3);
-  assert.equal(r.json.orcid, "0000-0002-1825-0097");
-  // A missing OpenAlex record is reported, not swallowed
-  const missing = async () => { const e = new Error("404"); e.status = 404; throw e; };
-  assert.equal((await run(H.fetchScholar, { repo, principal: user("u1"), http: missing, now })).status, 404);
-});
-
 test("profile links: Google Scholar must be a Scholar profile URL", async () => {
   const repo = fresh();
   assert.equal((await run(H.putProfile, { repo, principal: user("u1"), body: profile({ scholar: "https://example.com/me" }) })).status, 400);
@@ -278,7 +258,7 @@ test("profile links: Google Scholar must be a Scholar profile URL", async () => 
   assert.equal(okRes.json.orcid, "0000-0002-1825-0097");
 });
 
-test("group citations can't be typed in; they come from members' OpenAlex figures", async () => {
+test("group citations can't be typed in; they come from members' own figures", async () => {
   const repo = fresh();
   await verifiedProfile(repo, "u1");
   const base = { name: "Lab", institution: "HumAIn", country: "United Kingdom", field: "Computer science", email: "lab@example.com", summary: "s", about: "a", citations: 999999 };
@@ -1172,4 +1152,88 @@ test("deleting a profile takes its photo with it", async () => {
 
   await H.deleteResearcherProfile({ repo, principal: user("u-gone") });
   assert.equal(await repo.get("photos", me.id), null, "no orphan photo is left behind");
+});
+
+test("publication figures are worked out from the papers listed, with Crossref asked only for the counts", async () => {
+  const repo = fresh();
+  const dois = ["10.1/a", "10.1/b", "10.1/c", "10.1/d"];
+  const year = new Date().getUTCFullYear();
+  // A record whose citation counts are out of date, as they always are a month later.
+  const pubs = dois.map((doi, i) => ({
+    doi,
+    title: `Paper ${i + 1}`,
+    authors: "Nwosu, A.",
+    authorNames: ["Nwosu, A."],
+    venue: "Some Journal",
+    kind: "Journal article",
+    year: i < 2 ? year : year - 5,
+    citations: 0,
+    url: `https://doi.org/${doi}`,
+  }));
+  await H.putProfile({ repo, principal: user("u-fig"), crossref, body: profile({ handle: "fig-one" }) });
+  const me = (await repo.where("researchers", "userId", "u-fig"))[0];
+  await repo.upsert("researchers", { ...me, publications: pubs });
+
+  const asked = [];
+  const counts = async (list) => {
+    asked.push(list);
+    return new Map([
+      ["10.1/a", 12],
+      ["10.1/b", 7],
+      ["10.1/c", 3],
+      // 10.1/d deliberately missing: Crossref doesn't always answer for every DOI.
+    ]);
+  };
+
+  const res = await run(H.fetchScholar, { repo, principal: user("u-fig"), body: {}, counts });
+  assert.equal(res.status, 200);
+  const m = res.json.metrics;
+
+  assert.equal(m.source, "Crossref");
+  assert.equal(m.works, 4, "works is the number of papers listed");
+  assert.equal(m.citations, 22, "12 + 7 + 3, and the unanswered one keeps its 0");
+  // 12 >= 1 and 7 >= 2 and 3 >= 3, but not 4 papers with 4 each.
+  assert.equal(m.hIndex, 3);
+  assert.equal(m.i10, 1, "only the paper with 12");
+  assert.equal(m.recentWorks, 2, "the two from this year");
+
+  // One batched call for the lot, not one per paper.
+  assert.equal(asked.length, 1);
+  assert.deepEqual(asked[0], dois);
+
+  // The counts are written back onto the papers, stamped with the day they were taken.
+  const saved = (await repo.where("researchers", "userId", "u-fig"))[0];
+  assert.equal(saved.publications.find((p) => p.doi === "10.1/a").citations, 12);
+  assert.ok(saved.publications.find((p) => p.doi === "10.1/a").citedAt);
+  assert.equal(saved.publications.find((p) => p.doi === "10.1/d").citations, 0, "a DOI Crossref didn't answer for is left alone");
+
+  // Nothing to count is a clear message rather than a page of zeroes.
+  await H.putProfile({ repo, principal: user("u-bare"), crossref, body: profile({ handle: "bare-one" }) });
+  const none = await run(H.fetchScholar, { repo, principal: user("u-bare"), body: {}, counts });
+  assert.equal(none.status, 400);
+  assert.match(none.json.error, /Add a publication by DOI first/);
+});
+
+test("citation counts are fetched in batches, and a DOI list longer than one batch takes more than one call", async () => {
+  const { citationCounts } = require("../src/lib/crossref");
+  const dois = Array.from({ length: 95 }, (_, i) => `10.9/${i}`);
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    const asked = [...url.matchAll(/doi%3A|doi:([^,&]+)/g)].map((m) => m[1]).filter(Boolean);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ message: { items: asked.map((d) => ({ DOI: decodeURIComponent(d), "is-referenced-by-count": 2 })) } }),
+    };
+  };
+  const counts = await citationCounts(dois, fetchImpl);
+  assert.equal(calls.length, 3, "95 DOIs in batches of 40");
+  assert.equal(counts.size, 95);
+  assert.equal(counts.get("10.9/0"), 2);
+  // Duplicates are asked about once.
+  calls.length = 0;
+  await citationCounts(["10.9/x", "10.9/x", "10.9/y"], fetchImpl);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /rows=2/);
 });

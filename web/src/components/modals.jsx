@@ -195,6 +195,7 @@ export function ScholarModal({ onClose }) {
   const { backend, toast } = useUI();
   const me = AUTH.researcher;
   if (!me) return null;
+  const listed = (me.publications || []).length;
   return (
     <Modal onClose={onClose}>
       <Form
@@ -202,19 +203,20 @@ export function ScholarModal({ onClose }) {
           const r = await backend.fetchScholar(d.orcid);
           await backend.refreshMe?.();
           onClose();
-          toast(`Found ${plural(r.metrics?.works ?? AUTH.researcher?.metrics?.works ?? 0, "publication", "publications")} on OpenAlex.`);
+          const n = r.metrics?.citations ?? AUTH.researcher?.metrics?.citations ?? 0;
+          toast(`Counted ${plural(n, "citation", "citations")} across ${plural(listed, "paper", "papers")}.`);
         }}
       >
-        <h2>Publication stats</h2>
+        <h2>Publication figures</h2>
         <p className="small soft">
-          We look your figures up in <strong>OpenAlex</strong>, the open database of scholarly work, using your ORCID iD. Google Scholar has no public
-          data feed and doesn't allow automated access, so your Scholar profile stays as a link.
+          Your citations, h-index and i10 are worked out from the papers listed on your profile. We ask <strong>Crossref</strong> how often each DOI has
+          been cited and count up from there, so the figures cover the {plural(listed, "paper", "papers")} you have added — add more and they grow.
+          Google Scholar has no public data feed and doesn't allow automated access, so your Scholar profile stays as a link.
         </p>
         <div className="stack" style={{ marginTop: 16 }}>
-          <Field label="ORCID iD">
+          <Field label="ORCID iD" hint="Optional. Kept on your profile as an identifier other researchers can check you by.">
             <input
               name="orcid"
-              required
               maxLength="60"
               pattern="(https?://orcid\.org/)?\d{4}-\d{4}-\d{4}-\d{3}[0-9Xx]"
               defaultValue={me.orcid || ""}
@@ -223,8 +225,8 @@ export function ScholarModal({ onClose }) {
             />
           </Field>
         </div>
-        <p className="note">Don't have one? You can register for an ORCID iD free at orcid.org, then come back.</p>
-        <SubmitButton>Fetch my stats</SubmitButton>
+        <p className="note">Don't have one? You can register for an ORCID iD free at orcid.org — nothing here depends on it.</p>
+        <SubmitButton>Refresh my figures</SubmitButton>
       </Form>
     </Modal>
   );
