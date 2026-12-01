@@ -367,7 +367,6 @@ header .btn-blue:hover{background:#B4C1FF;color:var(--navy)}
 body.on-home main{padding-top:0}
 
 .home-hero{position:relative;overflow:hidden;background:var(--navy);color:#E7EAF3;text-align:center;padding:clamp(56px,9vw,110px) 24px clamp(64px,9vw,104px);font-family:'Outfit',system-ui,sans-serif}
-.home-bg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .home-inner{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:clamp(28px,5vw,48px);max-width:1000px;margin:0 auto}
 .hero-logo{width:min(78vw,560px);height:auto;display:block;overflow:visible;--logo-ink:#E7EAF3;--logo-acc:#93A5FF;--logo-bg:var(--navy)}
 .tagline{margin:0;font-family:'Outfit',system-ui,sans-serif;font-size:clamp(17px,2.1vw,28px);line-height:1.4;font-weight:300;letter-spacing:.005em;color:#B4BCE0;white-space:nowrap}
@@ -2045,3 +2044,28 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 @media (prefers-reduced-motion:reduce){
   .mflow-ico{transition:none}
 }
+
+/* ---- the hero's globe ----------------------------------------------------
+   The opening is a world you can take hold of: land drawn as dots on a sphere that turns by
+   itself until someone spins it. The words sit over a scrim so the bloom never reaches them,
+   and the arrow at the foot carries you on to the studies. */
+.home-hero{min-height:clamp(440px,62svh,700px);display:flex;flex-direction:column;justify-content:center;
+  padding-top:clamp(32px,4vw,64px);padding-bottom:clamp(80px,11vh,150px)}
+.globe{position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:pan-y;
+  -webkit-mask-image:linear-gradient(to bottom,#000 0 54%,rgba(0,0,0,.66) 80%,rgba(0,0,0,0) 100%);
+  mask-image:linear-gradient(to bottom,#000 0 54%,rgba(0,0,0,.66) 80%,rgba(0,0,0,0) 100%)}
+.globe.held{cursor:grabbing}
+.globe canvas{position:absolute;inset:0;display:block;touch-action:pan-y}
+.home-scrim{position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(86% 46% at 50% 46%,rgba(27,36,71,.82) 0%,rgba(27,36,71,.6) 48%,rgba(27,36,71,0) 84%)}
+.home-inner{position:relative;z-index:2}
+
+.hscroll{position:absolute;left:50%;bottom:clamp(26px,4.5vh,52px);transform:translateX(-50%);z-index:2;
+  width:46px;height:46px;display:grid;place-items:center;padding:0;border-radius:999px;cursor:pointer;
+  background:rgba(231,234,243,.1);color:#D2D8F2;box-shadow:0 0 0 1px rgba(231,234,243,.14);
+  transition:background .18s ease,color .18s ease}
+.hscroll:hover{background:rgba(231,234,243,.2);color:#fff}
+.hscroll:focus-visible{outline:2px solid #93A5FF;outline-offset:3px}
+.hscroll svg{width:22px;height:22px;animation:hbob 2.6s ease-in-out infinite}
+@keyframes hbob{0%,100%{transform:translateY(-2px)}50%{transform:translateY(3px)}}
+@media (prefers-reduced-motion:reduce){ .hscroll svg{animation:none} }

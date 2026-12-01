@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { StepArt } from "../components/stepart.jsx";
-import { Cover, DeadlinePill, Flag, HomeBackdrop, Icon, Spark, TrendChips, VerifiedBadge } from "../components/ui.jsx";
+import { Cover, DeadlinePill, Flag, Icon, Spark, TrendChips, VerifiedBadge } from "../components/ui.jsx";
+import { Globe } from "../components/globe.jsx";
 import { StudyAction, StudyCard, Toolbar, studyTrend, ApplicationStages } from "../components/cards.jsx";
 import { AUTH, S, byId, role, studyGroupName, studyVerified } from "../lib/store.js";
 import { countryInfo, fmtDate, isOpen, matches, plural, today, uniq } from "../lib/util.js";
@@ -26,10 +27,25 @@ const TREND_MS = 7000;
 // The three cards at the foot of the home page. Each one carries a photo, with the words
 // over a scrim dark enough to stay readable whatever the picture is doing underneath.
 
+/** The way on from the hero: a quiet arrow that carries you to the section under it. */
+function ScrollOn({ to }) {
+  const go = () => {
+    const el = document.getElementById(to);
+    if (el) el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+  };
+  return (
+    <button className="hscroll" type="button" onClick={go}>
+      <span className="sr-only">Skip to trending studies</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d="M12 5v13M6 13l6 6 6-6" />
+      </svg>
+    </button>
+  );
+}
+
 export function Home({ onApply, setStudyQuery }) {
   const top = trending(5);
   const n = visibleStudies().length;
-  const fields = uniq(visibleStudies().map((s) => s.field)).length;
   const [spot, setSpot] = useState(0);
   const [paused, setPaused] = useState(false);
   const idx = Math.min(spot, Math.max(0, top.length - 1));
@@ -49,7 +65,8 @@ export function Home({ onApply, setStudyQuery }) {
   return (
     <>
       <section className="home-hero">
-        <HomeBackdrop />
+        <Globe />
+        <div className="home-scrim" aria-hidden="true" />
         <div className="home-inner">
           <h1 className="tagline">
             Research needs <em>people</em>.
@@ -65,22 +82,8 @@ export function Home({ onApply, setStudyQuery }) {
               Search
             </button>
           </form>
-          <dl className="hread">
-            <div>
-              <dt>Open now</dt>
-              <dd>{n}</dd>
-            </div>
-            <div>
-              <dt>{fields === 1 ? "Field" : "Fields"}</dt>
-              <dd>{fields}</dd>
-            </div>
-            <div>
-              <dt>Verified researchers</dt>
-              <dd>{verifiedCount()}</dd>
-            </div>
-          </dl>
-          <p className="hmeta">Every study here comes from a researcher who has proved who they are.</p>
         </div>
+        <ScrollOn to="trend" />
       </section>
       <div className="wrap">
         <section
@@ -207,9 +210,6 @@ const FLOW_STEPS = [
     icon: <><path d="M6 18L18 6" /><circle cx="7.5" cy="7.5" r="1.8" /><circle cx="16.5" cy="16.5" r="1.8" /></>,
   },
 ];
-
-/** How many researchers have confirmed an institutional email. Shown in the hero. */
-const verifiedCount = () => (S.researchers || []).filter((r) => r.verified).length;
 
 /**
  * The money, as a line with four stops.
