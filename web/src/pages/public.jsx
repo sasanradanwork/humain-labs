@@ -141,11 +141,9 @@ export function Home({ onApply, setStudyQuery }) {
           )}
         </section>
         <Doors />
-        <Pillars />
         <Money />
 
       </div>
-      <Closing />
     </>
   );
 }
@@ -279,7 +277,10 @@ function Doors() {
   return (
     <section className="home-sec ways-sec" aria-labelledby="ways-title">
       <div className="ways-top">
-        <h2 className="h2big" id="ways-title">Two ways in</h2>
+        <div>
+          <h2 className="h2big" id="ways-title">Two ways in</h2>
+          <p className="ways-tag">Whichever side you are on, it takes a few minutes to start.</p>
+        </div>
         <div className="segs" data-side={side}>
           <span className="segs-pill" aria-hidden="true" />
           {Object.entries(WAYS).map(([k, w]) => (
@@ -313,53 +314,6 @@ function Doors() {
   );
 }
 
-/** What stands behind the platform: three claims, each one a thing the site actually does. */
-function Pillars() {
-  const idChecked = (S.researchers || []).filter((r) => r.idVerified).length;
-  const items = [
-    {
-      k: "blue",
-      icon: <Icon.check />,
-      h: "Researchers prove who they are",
-      p: "Every study comes from someone who has confirmed an institutional email. Stronger still, a researcher can have their government ID checked by Stripe Identity.",
-      f: idChecked ? `${idChecked} ID-checked` : null,
-    },
-    {
-      k: "green",
-      icon: <Icon.lock />,
-      h: "The reward is funded before you apply",
-      p: "A study's budget is paid to HumAIn Labs up front and held there until the work is done, so the money to pay you is already set aside.",
-      f: null,
-    },
-    {
-      k: "amber",
-      icon: <Icon.eye />,
-      h: "Your details go one place only",
-      p: "What you put on an application reaches the researcher running that study. It is not sold, and it is not passed on to anyone else.",
-      f: null,
-    },
-  ];
-  return (
-    <section className="home-sec" aria-labelledby="pillars-title">
-      <h2 className="h2big" id="pillars-title">What stands behind it</h2>
-      <ul className="pillars">
-        {items.map((it) => (
-          <li key={it.h} className={"pillar is-" + it.k}>
-            <span className="pillar-ico" aria-hidden="true">
-              {it.icon}
-            </span>
-            <div>
-              <h3>{it.h}</h3>
-              <p className="small soft">{it.p}</p>
-            </div>
-            {it.f && <span className="pillar-fig">{it.f}</span>}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 /** Where the money goes, and what a rating is for. */
 function Money() {
   return (
@@ -379,26 +333,6 @@ function Money() {
             builds a strong rating, which helps them stand out to researchers, while a lower rating reflects work that didn't meet the researcher's
             standard. Either way, the reward is paid.
           </p>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/** The foot of the page, so it ends on a door rather than trailing off. */
-function Closing() {
-  return (
-    <section className="closing" aria-labelledby="closing-title">
-      <div className="closing-in">
-        <h2 id="closing-title">Research needs people. So do you.</h2>
-        <p>Whichever side you are on, it takes a few minutes to start.</p>
-        <div className="closing-go">
-          <a className="btn btn-solid" href="#/studies">
-            Find a study
-          </a>
-          <a className="btn" href="#/register?as=researcher">
-            Post a study
-          </a>
         </div>
       </div>
     </section>
