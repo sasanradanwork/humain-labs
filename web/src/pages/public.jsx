@@ -278,7 +278,7 @@ function Doors() {
     <section className="home-sec ways-sec" aria-labelledby="ways-title">
       <div className="ways-top">
         <div>
-          <h2 className="h2big" id="ways-title">Two ways in</h2>
+          <h2 className="h2big" id="ways-title">How it works</h2>
           <p className="ways-tag">Whichever side you are on, it takes a few minutes to start.</p>
         </div>
         <div className="segs" data-side={side}>
