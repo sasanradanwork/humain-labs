@@ -1,5 +1,6 @@
 // Home, Studies, Reach, My applications, About and the sign-in / register page.
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Cover, DeadlinePill, Flag, HomeBackdrop, Icon, Spark, TrendChips, VerifiedBadge } from "../components/ui.jsx";
 import { StudyAction, StudyCard, Toolbar, studyTrend, ApplicationStages } from "../components/cards.jsx";
 import { AUTH, S, byId, role, studyGroupName, studyVerified } from "../lib/store.js";
@@ -23,26 +24,6 @@ const TREND_MS = 7000;
 
 // The three cards at the foot of the home page. Each one carries a photo, with the words
 // over a scrim dark enough to stay readable whatever the picture is doing underneath.
-const TRUST = [
-  {
-    img: "img/hlg_verified.jpg",
-    icon: <Icon.check />,
-    title: "Only verified researchers",
-    body: "Researchers confirm an email address at their institution before they can post a study, and the badge shows on every study.",
-  },
-  {
-    img: "img/hlg_data.jpg",
-    icon: <Icon.mail />,
-    title: "Your details go to one person",
-    body: "When you apply, only the researcher running that study sees your details, and they contact you directly.",
-  },
-  {
-    img: "img/hlg_office.jpg",
-    icon: <Icon.inst />,
-    title: "Separate spaces",
-    body: "Participants and researchers have their own accounts and their own views, so each side sees what's relevant to them.",
-  },
-];
 
 export function Home({ onApply, setStudyQuery }) {
   const top = trending(5);
@@ -83,9 +64,21 @@ export function Home({ onApply, setStudyQuery }) {
               Search
             </button>
           </form>
-          <p className="hmeta">
-            {plural(n, "open study", "open studies")} across {plural(fields, "field", "fields")}, every one from a verified researcher
-          </p>
+          <dl className="hread">
+            <div>
+              <dt>Open now</dt>
+              <dd>{n}</dd>
+            </div>
+            <div>
+              <dt>{fields === 1 ? "Field" : "Fields"}</dt>
+              <dd>{fields}</dd>
+            </div>
+            <div>
+              <dt>Verified researchers</dt>
+              <dd>{verifiedCount()}</dd>
+            </div>
+          </dl>
+          <p className="hmeta">Every study here comes from a researcher who has proved who they are.</p>
         </div>
       </section>
       <div className="wrap">
@@ -147,35 +140,46 @@ export function Home({ onApply, setStudyQuery }) {
             </div>
           )}
         </section>
-        <section className="home-sec trust">
-          {TRUST.map((t) => (
-            <article className="trust-card" key={t.title} style={{ backgroundImage: `url(${t.img})` }}>
-              <span className="tnum">{t.icon}</span>
-              <div className="trust-text">
-                <h3>{t.title}</h3>
-                <p className="small">{t.body}</p>
-              </div>
-            </article>
-          ))}
-        </section>
-        <HowItWorks />
+        <Doors />
+        <Pillars />
+        <Money />
+
       </div>
+      <Closing />
     </>
   );
 }
 
-// How it works: the two sides, and how the money moves. Shown at the foot of the homepage.
-const PARTICIPANT_STEPS = [
-  ["Explore open studies", "Browse studies from verified researchers and find the ones you're interested in."],
-  ["Check eligibility and apply", "Read who each study is for, then apply with the details you saved once."],
-  ["Get invited", "If you're eligible, the researcher invites you to take part."],
-];
-const RESEARCHER_STEPS = [
-  ["Advertise your study", "Post it with its budget, the reward for each participant and a closing date."],
-  ["Check applications", "Review who has applied against your criteria."],
-  ["Confirm eligibility", "Within your window, reach out to applicants and confirm they're eligible on HumAIn Labs."],
-  ["Run the study", "Give confirmed participants the details, then complete the study with them."],
-];
+// What each side does here, in order. The title is what you see; the line under it is read
+// only when you are on that step, which is what keeps the section short.
+const WAYS = {
+  take: {
+    seg: "Taking part",
+    c: "var(--blue)",
+    tint: "var(--blue-tint)",
+    cta: "Browse open studies",
+    href: "#/studies",
+    steps: [
+      ["Find a study", "Every study here is from a researcher at a real institution, with the reward and the time it takes on the card."],
+      ["Check who it is for", "Each study says who can take part, so you know before you apply."],
+      ["Apply in a few taps", "Your details are saved once and sent only to the researcher running that study."],
+      ["Take part, get paid", "The reward is funded before the study opens, and it is paid when you complete it."],
+    ],
+  },
+  run: {
+    seg: "Running a study",
+    c: "var(--t1f)",
+    tint: "var(--t1b)",
+    cta: "Register as a researcher",
+    href: "#/register?as=researcher",
+    steps: [
+      ["Prove who you are", "An institutional email, confirmed by a code. A government ID check is there if you want the stronger badge."],
+      ["Post and fund it", "Set the budget, the reward and a closing date. We hold the money until the work is done."],
+      ["Pick your participants", "Applications come in against your own criteria, with each person's rating beside them."],
+      ["Run it and rate", "Share the details with the people you confirm, then rate the quality of the work afterwards."],
+    ],
+  },
+};
 
 // The money flow, one step at a time. Each step can be selected to read what happens there.
 const FLOW_STEPS = [
@@ -205,92 +209,196 @@ const FLOW_STEPS = [
   },
 ];
 
+/** How many researchers have confirmed an institutional email. Shown in the hero. */
+const verifiedCount = () => (S.researchers || []).filter((r) => r.verified).length;
+
+/**
+ * The money, as a line with four stops.
+ *
+ * It was a stack of four drop-downs, which made a simple sequence look like a form. A rail
+ * reads as what it is — money moving from one hand to the next — and only the stop you
+ * choose explains itself, so the section stays short.
+ */
 function MoneyFlow() {
   const [active, setActive] = useState(0);
+  const step = FLOW_STEPS[active];
   return (
-    <ol className="flow-v" aria-label="How the money moves">
-      {FLOW_STEPS.map((step, i) => {
-        const open = active === i;
-        return (
-          <li key={step.t} className="flow-step">
-            <button
-              type="button"
-              className="flow-btn"
-              style={{ "--c": step.c, "--tint": step.tint }}
-              aria-expanded={open}
-              aria-controls={`flow-panel-${i}`}
-              onClick={() => setActive(i)}
-            >
-              <span className="flow-ico">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  {step.icon}
+    <div className="mflow">
+      <ol className="mflow-rail" aria-label="How the money moves">
+        {FLOW_STEPS.map((s, i) => (
+          <li key={s.t} className={"mflow-stop" + (i === active ? " on" : "")} style={{ "--c": s.c, "--tint": s.tint }}>
+            <button type="button" aria-pressed={i === active} aria-describedby="mflow-panel" onClick={() => setActive(i)}>
+              <span className="mflow-ico" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  {s.icon}
                 </svg>
               </span>
-              <span>
-                <span className="small soft">Step {i + 1}</span>
-                <span className="flow-title" style={{ display: "block" }}>{step.t}</span>
-              </span>
-              <span className="flow-chev" aria-hidden="true">▾</span>
+              <span className="mflow-n">Step {i + 1}</span>
+              <span className="mflow-t">{s.t}</span>
             </button>
-            {open && <p className="flow-panel" id={`flow-panel-${i}`}>{step.d}</p>}
           </li>
-        );
-      })}
-    </ol>
+        ))}
+      </ol>
+      <p className="mflow-panel" id="mflow-panel" style={{ "--c": step.c }} aria-live="polite">
+        {step.d}
+      </p>
+    </div>
   );
 }
 
-function HowItWorks() {
+/**
+ * The two people the platform is for.
+ *
+ * It was two columns of prose, which meant reading both sides to find your own. Now you
+ * pick a side and see four short steps; only the step you are on explains itself, so the
+ * section holds a quarter of the words it did and says the same thing.
+ */
+function Doors() {
+  const [side, setSide] = useState("take");
+  const [step, setStep] = useState(0);
+  const ways = WAYS[side];
+
+  // The side swaps under a view transition where the browser has one, so the steps cross
+  // over rather than blink. Without it, or for anyone who asked for less motion, it just swaps.
+  const pick = (next) => {
+    if (next === side) return;
+    const swap = () => flushSync(() => { setSide(next); setStep(0); });
+    if (document.startViewTransition && !reducedMotion()) document.startViewTransition(swap);
+    else swap();
+  };
+
+  const onKey = (e) => {
+    const go = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+    if (!go) return;
+    e.preventDefault();
+    const to = (step + go + ways.steps.length) % ways.steps.length;
+    setStep(to);
+    e.currentTarget.parentElement.parentElement.querySelectorAll("button")[to]?.focus();
+  };
+
   return (
-    <section className="home-sec how" aria-labelledby="how-title">
-      <h2 className="h2big" id="how-title">How it works</h2>
-      <p className="soft" style={{ maxWidth: "66ch", marginTop: 8 }}>
-        HumAIn Labs sits between researchers and participants. Researchers post the study and fund
-        it, and we hold the money until the work is done.
-      </p>
-      <div className="how-lanes" style={{ marginTop: 20 }}>
-        <div className="how-lane">
-          <h3>For participants</h3>
-          <ol className="how-steps">
-            {PARTICIPANT_STEPS.map(([t, d], i) => (
-              <li key={t}>
-                <span className="how-num">{i + 1}</span>
-                <div>
-                  <strong>{t}</strong>
-                  <span className="small soft">{d}</span>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
-        <div className="how-lane">
-          <h3>For researchers</h3>
-          <ol className="how-steps">
-            {RESEARCHER_STEPS.map(([t, d], i) => (
-              <li key={t}>
-                <span className="how-num">{i + 1}</span>
-                <div>
-                  <strong>{t}</strong>
-                  <span className="small soft">{d}</span>
-                </div>
-              </li>
-            ))}
-          </ol>
+    <section className="home-sec ways-sec" aria-labelledby="ways-title">
+      <div className="ways-top">
+        <h2 className="h2big" id="ways-title">Two ways in</h2>
+        <div className="segs" data-side={side}>
+          <span className="segs-pill" aria-hidden="true" />
+          {Object.entries(WAYS).map(([k, w]) => (
+            <button key={k} type="button" aria-pressed={side === k} onClick={() => pick(k)}>
+              {w.seg}
+            </button>
+          ))}
         </div>
       </div>
 
+      <div className="ways" style={{ "--acc": ways.c, "--acc-tint": ways.tint }}>
+        <ol className="ways-steps" key={side}>
+          {ways.steps.map(([t], i) => (
+            <li key={t} style={{ "--i": i }} className={i === step ? "on" : ""}>
+              <button type="button" aria-expanded={i === step} aria-controls="ways-detail" onClick={() => setStep(i)} onKeyDown={onKey}>
+                <span className="ways-n">{String(i + 1).padStart(2, "0")}</span>
+                <span className="ways-t">{t}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+
+        <div className="ways-detail" id="ways-detail">
+          <p key={side + step}>{ways.steps[step][1]}</p>
+          <a className="btn btn-solid" href={ways.href}>
+            {ways.cta}
+          </a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** What stands behind the platform: three claims, each one a thing the site actually does. */
+function Pillars() {
+  const idChecked = (S.researchers || []).filter((r) => r.idVerified).length;
+  const items = [
+    {
+      k: "blue",
+      icon: <Icon.check />,
+      h: "Researchers prove who they are",
+      p: "Every study comes from someone who has confirmed an institutional email. Stronger still, a researcher can have their government ID checked by Stripe Identity.",
+      f: idChecked ? `${idChecked} ID-checked` : null,
+    },
+    {
+      k: "green",
+      icon: <Icon.lock />,
+      h: "The reward is funded before you apply",
+      p: "A study's budget is paid to HumAIn Labs up front and held there until the work is done, so the money to pay you is already set aside.",
+      f: null,
+    },
+    {
+      k: "amber",
+      icon: <Icon.eye />,
+      h: "Your details go one place only",
+      p: "What you put on an application reaches the researcher running that study. It is not sold, and it is not passed on to anyone else.",
+      f: null,
+    },
+  ];
+  return (
+    <section className="home-sec" aria-labelledby="pillars-title">
+      <h2 className="h2big" id="pillars-title">What stands behind it</h2>
+      <ul className="pillars">
+        {items.map((it) => (
+          <li key={it.h} className={"pillar is-" + it.k}>
+            <span className="pillar-ico" aria-hidden="true">
+              {it.icon}
+            </span>
+            <div>
+              <h3>{it.h}</h3>
+              <p className="small soft">{it.p}</p>
+            </div>
+            {it.f && <span className="pillar-fig">{it.f}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Where the money goes, and what a rating is for. */
+function Money() {
+  return (
+    <section className="home-sec" aria-labelledby="money-title">
       <div className="how-money">
-        <h3 style={{ margin: 0 }}>How the money moves</h3>
-        <p className="small soft" style={{ marginTop: 6 }}>
-          The researcher funds the study up front. We hold the money and pay each participant once they complete it.
+        <h2 className="h2big" id="money-title" style={{ margin: 0 }}>
+          How the money moves
+        </h2>
+        <p className="soft" style={{ marginTop: 6, maxWidth: "62ch" }}>
+          The researcher funds the study up front. We hold the money and pay each participant once
+          they complete it.
         </p>
         <MoneyFlow />
         <div className="rating-note">
           <p className="small soft" style={{ margin: 0 }}>
-            Participants are paid their reward whatever their rating. After each study, the researcher rates the participant out of 5 for the quality of
-            their work. Over time, a participant who consistently gives good data builds a strong rating, which helps them stand out to researchers, while
-            a lower rating reflects work that didn't meet the researcher's standard.
+            After each study the researcher rates the participant out of 5 for the quality of their work. A participant who consistently gives good data
+            builds a strong rating, which helps them stand out to researchers, while a lower rating reflects work that didn't meet the researcher's
+            standard. Either way, the reward is paid.
           </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** The foot of the page, so it ends on a door rather than trailing off. */
+function Closing() {
+  return (
+    <section className="closing" aria-labelledby="closing-title">
+      <div className="closing-in">
+        <h2 id="closing-title">Research needs people. So do you.</h2>
+        <p>Whichever side you are on, it takes a few minutes to start.</p>
+        <div className="closing-go">
+          <a className="btn btn-solid" href="#/studies">
+            Find a study
+          </a>
+          <a className="btn" href="#/register?as=researcher">
+            Post a study
+          </a>
         </div>
       </div>
     </section>
@@ -588,7 +696,7 @@ export function MyApplications({ onWithdraw }) {
       ) : (
         <div className="empty">
           <div>You haven't applied to any studies yet.</div>
-          <a className="btn btn-blue" href="#/studies">
+          <a className="btn btn-solid" href="#/studies">
             Browse open studies
           </a>
         </div>

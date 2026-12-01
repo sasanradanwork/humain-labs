@@ -9,6 +9,7 @@ import { cleanDoi, lookupDoi as clientLookupDoi } from "./doi.js";
 import { harvardAuthors } from "./harvard.js";
 import { feeBreakdown, gbp } from "./money.js";
 import DEMO from "../data/seed.json";
+import { freshen } from "./freshen.js";
 
 let onToast = () => {};
 export const setToaster = (fn) => (onToast = fn);
@@ -544,7 +545,8 @@ function localStore(demo) {
       try {
         data = JSON.parse(localStorage.getItem(KEY) || "null");
       } catch (e) {}
-      data = data || JSON.parse(JSON.stringify(demo));
+      // The demo content starts from today, not from the day the seed was written.
+      data = data || freshen(JSON.parse(JSON.stringify(demo)));
       COLS.forEach((c) => (S[c] = data[c] || []));
     },
     async put(col, doc) {

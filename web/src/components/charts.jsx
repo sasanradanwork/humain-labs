@@ -2,7 +2,7 @@
 // SVG rather than a charting library, so they stay sharp, follow the theme and cost nothing
 // to download.
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
-import { PUB_METRICS, metricShare, fmtDate } from "../lib/util.js";
+import { PUB_METRICS, metricShare } from "../lib/util.js";
 import { S, AUTH } from "../lib/store.js";
 import { ENDORSEMENT_POINTS, FIRST_AUTHOR_BONUS, PUBLICATION_POINTS } from "../lib/ranking.js";
 import { plural } from "../lib/util.js";
@@ -231,10 +231,6 @@ export function PubFigures({ m }) {
           </span>
         </div>
       ))}
-      <p className="pfig-note">
-        From {m.source || "Crossref"}, updated {fmtDate(m.updatedAt)}
-        {m.scope === "listed" ? ", counting the papers listed below" : ""}. Each bar is the figure against the highest among researchers here.
-      </p>
     </div>
   );
 }

@@ -178,8 +178,17 @@ test("studies and applications: only the study owner sees applicants, one applic
 test("researcher accounts can't apply to studies", async () => {
   const repo = fresh();
   await H.putProfile({ repo, principal: user("u1"), body: profile() });
-  const r = await run(H.apply, { repo, principal: user("u1"), body: { studyId: "s1", name: "A", email: "a@example.com", age: 30, country: "United Kingdom", consent: true } });
+  // The study is made here with a date in the future rather than taken from the seed:
+  // a seeded study closes as real time passes, and the apply handler would then answer
+  // "closed" long before it got to the check this test is about.
+  const owner = await verifiedProfile(repo, "u-owner");
+  await repo.upsert("studies", {
+    id: "s-open", publicId: "HLS-TEST-0001", researcherId: owner.id, title: "Survey", description: "15 min",
+    criteria: "18+", closesAt: soon(30), status: "open", participantsWanted: 10, rewardEach: 5, budget: 100,
+  });
+  const r = await run(H.apply, { repo, principal: user("u1"), body: { studyId: "s-open", name: "A", email: "a@example.com", age: 30, country: "United Kingdom", consent: true } });
   assert.equal(r.status, 403);
+  assert.match(r.json.error, /Researcher accounts can't apply/);
 });
 
 test("a study budget has to cover the platform fee and every reward", async () => {
@@ -327,6 +336,30 @@ test("the web and API copies of the standard lists match", () => {
   same(ctx.__out.FIELDS, api.FIELDS);
   same(ctx.__out.POSITIONS, api.POSITIONS);
   same(ctx.__out.COUNTRY_NAMES, api.COUNTRY_NAMES);
+});
+
+test("the web and API copies of the date shifter match, and move the seed to today", () => {
+  const vm = require("node:vm");
+  const src = fs
+    .readFileSync(path.join(__dirname, "../../web/src/lib/freshen.js"), "utf8")
+    .replace(/export (const|function)/g, "$1");
+  const ctx = {};
+  vm.runInNewContext(src + ";__out = freshen;", ctx);
+  const { freshen, ANCHOR } = require("../src/lib/freshen");
+
+  const sample = { closesAt: "2026-11-15", at: "2026-12-01T09:30:00.000Z", field: "Psychology", n: 3 };
+  const far = Date.parse("2028-04-07T18:00:00Z");
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.__out(sample, far))), freshen(sample, far));
+
+  // Whatever day the demo is opened on, a study that closed a fortnight before the anchor
+  // is still a fortnight in the past, and one that closed after it is still to come.
+  const today = new Date(far).toISOString().slice(0, 10);
+  const moved = freshen({ past: "2026-11-15", future: "2026-12-20" }, far);
+  assert.ok(moved.past < today, moved.past);
+  assert.ok(moved.future > today, moved.future);
+  // Nothing moves on the day the seed was written.
+  assert.deepEqual(freshen(sample, Date.parse(ANCHOR + "T23:00:00Z")), sample);
+  assert.equal(freshen({ note: "no dates here" }, far).note, "no dates here");
 });
 
 test("author names turn into Harvard format", () => {

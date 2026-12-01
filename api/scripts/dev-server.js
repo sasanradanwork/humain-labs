@@ -10,6 +10,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { memoryRepo } = require("../src/lib/repo");
+const { freshen } = require("../src/lib/freshen");
 const H = require("../src/lib/handlers");
 const { HttpError } = require("../src/lib/validate");
 const { getPrincipal } = require("../src/lib/auth");
@@ -64,7 +65,8 @@ if (devRor) console.log("  (DEV_ROR_STUB on: institution search returns made-up 
 // Serves the built React app. Run `npm run build` in ../web first (or use Vite's
 // own dev server on :5173, which proxies /api here).
 const ROOT = path.join(__dirname, "..", "..", "web", "dist");
-const repo = memoryRepo(JSON.parse(fs.readFileSync(path.join(__dirname, "seed-data.json"), "utf8")));
+// Dates in the seed are moved forward to today, so the demo never empties out.
+const repo = memoryRepo(freshen(JSON.parse(fs.readFileSync(path.join(__dirname, "seed-data.json"), "utf8"))));
 
 const routes = [
   ["GET", /^health$/, async () => ({ status: 200, json: { ok: true, backend: "azure" } })],
