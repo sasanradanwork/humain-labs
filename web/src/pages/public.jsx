@@ -1,6 +1,7 @@
 // Home, Studies, Reach, My applications, About and the sign-in / register page.
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { StepArt } from "../components/stepart.jsx";
 import { Cover, DeadlinePill, Flag, HomeBackdrop, Icon, Spark, TrendChips, VerifiedBadge } from "../components/ui.jsx";
 import { StudyAction, StudyCard, Toolbar, studyTrend, ApplicationStages } from "../components/cards.jsx";
 import { AUTH, S, byId, role, studyGroupName, studyVerified } from "../lib/store.js";
@@ -304,10 +305,13 @@ function Doors() {
         </ol>
 
         <div className="ways-detail" id="ways-detail">
-          <p key={side + step}>{ways.steps[step][1]}</p>
-          <a className="btn btn-solid" href={ways.href}>
-            {ways.cta}
-          </a>
+          <div className="ways-say">
+            <p key={side + step}>{ways.steps[step][1]}</p>
+            <a className="btn btn-solid" href={ways.href}>
+              {ways.cta}
+            </a>
+          </div>
+          <StepArt side={side} step={step} />
         </div>
       </div>
     </section>

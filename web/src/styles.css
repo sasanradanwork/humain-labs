@@ -1968,9 +1968,25 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
   background:
     radial-gradient(120% 100% at 100% 0%, color-mix(in oklab, var(--acc) 13%, transparent) 0%, transparent 64%),
     var(--card);
-  padding:28px 30px;display:flex;flex-direction:column;gap:18px}
+  padding:28px 30px;display:grid;grid-template-columns:minmax(0,1fr) clamp(130px,24%,190px);gap:24px;align-items:center}
+.ways-say{display:flex;flex-direction:column;gap:18px;height:100%}
 .ways-detail p{margin:auto 0;font-size:1.22rem;line-height:1.55;letter-spacing:-.015em;max-width:30ch}
 .ways-detail .btn{align-self:flex-start;margin-top:auto;background:var(--acc);border-color:var(--acc)}
+
+/* The drawing beside the step. It is line work in the side's own colour, and it draws
+   itself in each time the step changes, in the order someone would draw it. */
+.ways-art{width:100%;height:auto;color:var(--acc);justify-self:center}
+.ways-art .fld circle{fill:currentColor;stroke:none;opacity:.17}
+.ways-art .dr{stroke-dasharray:1;stroke-dashoffset:1;animation:art-draw .75s cubic-bezier(.4,0,.2,1) forwards;
+  animation-delay:calc(var(--d,0) * 90ms)}
+.ways-art .pop{fill:currentColor;stroke:none;opacity:0;animation:art-pop .36s ease forwards;
+  animation-delay:calc(var(--d,0) * 90ms + 160ms)}
+@keyframes art-draw{to{stroke-dashoffset:0}}
+@keyframes art-pop{to{opacity:1}}
+@media (prefers-reduced-motion:reduce){
+  .ways-art .dr{animation:none;stroke-dashoffset:0}
+  .ways-art .pop{animation:none;opacity:1}
+}
 .ways-detail .btn:hover{filter:brightness(.93)}
 
 /* The list restarts when the side changes, so the steps come in one after another. */
@@ -2011,7 +2027,7 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 @media (max-width:860px){
   .ways{grid-template-columns:1fr}
   .ways-top{align-items:flex-start}
-  .ways-detail{padding:22px}
+  .ways-detail{padding:22px;grid-template-columns:minmax(0,1fr) 108px;gap:16px}
   .ways-detail p{margin:0;font-size:1.1rem}
   .segs{width:100%}
   .segs button{flex:1}
