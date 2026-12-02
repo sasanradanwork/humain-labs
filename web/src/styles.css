@@ -2049,8 +2049,8 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
    The opening is a world you can take hold of: land drawn as dots on a sphere that turns by
    itself until someone spins it. The words sit over a scrim so the bloom never reaches them,
    and the arrow at the foot carries you on to the studies. */
-.home-hero{min-height:clamp(440px,62svh,700px);display:flex;flex-direction:column;justify-content:center;
-  padding-top:clamp(32px,4vw,64px);padding-bottom:clamp(80px,11vh,150px)}
+.home-hero{min-height:clamp(360px,46svh,500px);display:flex;flex-direction:column;justify-content:center;
+  padding-top:clamp(36px,4vw,56px);padding-bottom:clamp(66px,9vh,100px)}
 .globe{position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:pan-y;
   -webkit-mask-image:linear-gradient(to bottom,#000 0 54%,rgba(0,0,0,.66) 80%,rgba(0,0,0,0) 100%);
   mask-image:linear-gradient(to bottom,#000 0 54%,rgba(0,0,0,.66) 80%,rgba(0,0,0,0) 100%)}

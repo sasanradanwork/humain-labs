@@ -76,7 +76,12 @@ const CREST = 0.29; // where the top of the globe sits, as a share of the panel'
 const TILT = 46 * RAD;
 const TILT_MIN = 14 * RAD;
 const TILT_MAX = 74 * RAD;
-const globeR = (w, h) => Math.max(w * 0.3, h * 0.42);
+/* How big to draw it. A narrow panel gets a globe wider than itself, cropped at both sides, so a
+   phone sees the same close view of the world a desktop does rather than a small whole ball. */
+const globeR = (w, h) => {
+  const t = Math.min(1, Math.max(0, (w - 520) / 580));
+  return Math.max(w * (0.85 - 0.55 * t), h * 0.42);
+};
 
 /* The sky. Stars thin out towards the middle of the panel, where the words are, and a couple of
    wide arcs stand off the limb to give the empty half something to hold. Both are worked out from
