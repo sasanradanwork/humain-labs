@@ -2056,8 +2056,8 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
   .home-hero{min-height:clamp(360px,46svh,500px);padding-top:36px;padding-bottom:70px}
 }
 .globe{position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:pan-y;
-  -webkit-mask-image:linear-gradient(to bottom,#000 0 54%,rgba(0,0,0,.66) 80%,rgba(0,0,0,0) 100%);
-  mask-image:linear-gradient(to bottom,#000 0 54%,rgba(0,0,0,.66) 80%,rgba(0,0,0,0) 100%)}
+  -webkit-mask-image:linear-gradient(to bottom,#000 0 66%,rgba(0,0,0,.72) 86%,rgba(0,0,0,0) 100%);
+  mask-image:linear-gradient(to bottom,#000 0 66%,rgba(0,0,0,.72) 86%,rgba(0,0,0,0) 100%)}
 .globe.held{cursor:grabbing}
 .globe canvas{position:absolute;inset:0;display:block;touch-action:pan-y}
 .home-scrim{position:absolute;inset:0;pointer-events:none;

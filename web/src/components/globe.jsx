@@ -72,10 +72,14 @@ const SPIN = 0.052; // radians a second, left to itself
    world: a wide arc of limb with the land coming over it, rising behind the words. The tilt
    decides which latitudes ride that crown — far enough over for the continents to be the shape
    people know, rather than the rings of dots you get looking straight down on a pole. */
-const CREST = 0.29; // where the top of the globe sits, as a share of the panel's height
+const CREST = 0.14; // where the top of the globe sits, as a share of the panel's height
 const TILT = 34 * RAD;
 const TILT_MIN = 14 * RAD;
 const TILT_MAX = 74 * RAD;
+/* It starts with home in the middle of the panel: turning the globe by the opposite of a place's
+   longitude brings that place round to face the viewer, and here that place is Britain. */
+const HOME_LON = -2;
+const START = -HOME_LON * RAD;
 /* How big to draw it. A narrow panel gets a globe wider than itself, cropped at both sides, so a
    phone sees the same close view of the world a desktop does rather than a small whole ball. */
 const globeR = (w, h) => {
@@ -109,7 +113,7 @@ export function Globe() {
     const pts = land();
     const view = { w: 0, h: 0, dpr: 1, crest: CREST };
 
-    const turn = { yaw: -0.45, pitch: TILT, vel: 0, drag: null };
+    const turn = { yaw: START, pitch: TILT, vel: 0, drag: null };
     let raf = 0;
     let last = 0;
     let live = true;
