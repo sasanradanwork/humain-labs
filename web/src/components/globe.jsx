@@ -73,14 +73,14 @@ const SPIN = 0.052; // radians a second, left to itself
    decides which latitudes ride that crown — far enough over for the continents to be the shape
    people know, rather than the rings of dots you get looking straight down on a pole. */
 const CREST = 0.29; // where the top of the globe sits, as a share of the panel's height
-const TILT = 46 * RAD;
+const TILT = 34 * RAD;
 const TILT_MIN = 14 * RAD;
 const TILT_MAX = 74 * RAD;
 /* How big to draw it. A narrow panel gets a globe wider than itself, cropped at both sides, so a
    phone sees the same close view of the world a desktop does rather than a small whole ball. */
 const globeR = (w, h) => {
   const t = Math.min(1, Math.max(0, (w - 520) / 580));
-  return Math.max(w * (0.85 - 0.55 * t), h * 0.42);
+  return Math.max(w * (0.85 - 0.43 * t), h * 0.42);
 };
 
 /* The sky. Stars thin out towards the middle of the panel, where the words are, and a couple of
