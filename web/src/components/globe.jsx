@@ -74,14 +74,14 @@ function land() {
   for (let i = 0; i < n; i++) {
     const hash = Math.imul(i + 1, 2654435761) >>> 0;
     grade[i] = ((hash >>> 8) & 1023) / 1023;
-    jx[i] = (((hash >>> 18) & 255) / 255 - 0.5) * 1.6;
-    jy[i] = ((hash & 255) / 255 - 0.5) * 1.6;
+    jx[i] = (((hash >>> 18) & 255) / 255 - 0.5) * 0.85;
+    jy[i] = ((hash & 255) / 255 - 0.5) * 0.85;
   }
   CACHE = { x: Float32Array.from(xs), y: Float32Array.from(ys), z: Float32Array.from(zs), grade, jx, jy, n };
   return CACHE;
 }
 
-const SPIN = 0.052; // radians a second, left to itself
+const SPIN = -0.052; // radians a second, left to itself; negative carries the land west
 
 /* Where the globe sits. Its middle falls below the panel, so what shows is the crown of the
    world under a long shallow arc of horizon. The tilt decides which latitudes ride that crown. */
@@ -98,11 +98,11 @@ const START = -HOME_LON * RAD;
     phone sees the same close view of the world a desktop does rather than a small whole ball. */
 const globeR = (w, h) => {
   const t = Math.min(1, Math.max(0, (w - 520) / 580));
-  return Math.max(w * (0.85 - 0.43 * t), h * 0.42);
+  return Math.max(w * (0.68 - 0.26 * t), h * 0.42);
 };
 
 const SIZES = 4; // particles are gathered into this many paths by size
-const KEEP = 0.5; // the share of land cells that carry a particle
+const KEEP = 0.74; // the share of land cells that carry a particle
 
 export function Globe() {
   const hostRef = useRef(null);
@@ -157,28 +157,8 @@ export function Globe() {
       sctx.fillStyle = body;
       sctx.fill();
 
-      // Arcs standing off the globe. Each one touches the crown and curves away from it, so
-      // they gather at the top of the world and fan out across the empty corners.
-      sctx.globalCompositeOperation = "lighter";
-      sctx.lineWidth = Math.max(0.8, R * 0.0011);
-      const tx = cx;
-      const ty = cy - R; // where they all meet
-      for (const [k, a] of [
-        [0.34, 0.2],
-        [0.62, 0.17],
-        [1.15, 0.15],
-        [2.3, 0.12],
-        [4.8, 0.1],
-        [11, 0.08],
-      ]) {
-        const rho = R * k;
-        sctx.beginPath();
-        sctx.arc(tx, ty - rho, rho, 0, TAU);
-        sctx.strokeStyle = `rgba(147,165,255,${a})`;
-        sctx.stroke();
-      }
-
       // The horizon: a thin bright line with the atmosphere bleeding either side of it.
+      sctx.globalCompositeOperation = "lighter";
       const air = sctx.createRadialGradient(cx, cy, R * 0.55, cx, cy, R * 1.42);
       air.addColorStop(0, "rgba(28,40,120,0)");
       air.addColorStop(0.34, "rgba(40,54,140,.16)");
@@ -231,18 +211,18 @@ export function Globe() {
         const dx = (sxp - cx) / R;
         const dy = (syp - cy) / R;
         const d = Math.min(1, Math.sqrt(dx * dx + dy * dy));
-        const s = Math.min(SIZES - 1, (d * d * d * SIZES) | 0);
-        const rad = unit * (0.22 + 0.58 * t * t);
-        // Below about a pixel a square and a circle are the same handful of pixels, and squares
-        // are far cheaper to lay down, so only the few large particles are drawn round.
-        if (rad < 1.1) paths[s].rect(sxp - rad, syp - rad, rad * 2, rad * 2);
+        const s = Math.min(SIZES - 1, (d * d * SIZES) | 0);
+        const rad = unit * (0.34 + 0.4 * t * t);
+        // Under a couple of pixels a square and a circle are the same handful of pixels, and
+        // squares are far cheaper to lay down, so only the largest particles are drawn round.
+        if (rad < 2) paths[s].rect(sxp - rad, syp - rad, rad * 2, rad * 2);
         else {
           paths[s].moveTo(sxp + rad, syp);
           paths[s].arc(sxp, syp, rad, 0, TAU);
         }
       }
       for (let s = 0; s < SIZES; s++) {
-        ctx.fillStyle = `rgba(205,214,252,${(0.1 + (0.46 * s) / (SIZES - 1)).toFixed(3)})`;
+        ctx.fillStyle = `rgba(207,217,253,${(0.26 + (0.42 * s) / (SIZES - 1)).toFixed(3)})`;
         ctx.fill(paths[s]);
       }
     };
