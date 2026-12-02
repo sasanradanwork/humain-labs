@@ -1,13 +1,16 @@
 /**
  * The globe behind the home page's opening words.
  *
- * The world as a field of dots on a sphere: one dot per patch of land, none on the water, so the
- * continents are drawn by what is missing as much as by what is there. It turns on its own, slowly,
- * and anyone can take hold of it and spin it — the cursor changes to a hand over it to say so.
+ * The world as a scatter of light on a dark sphere: a particle for each patch of land, none on
+ * the water, with the sun catching the rim so the horizon reads as a thin bright line with the
+ * atmosphere bleeding either side of it. It turns on its own, slowly, opens facing Britain, and
+ * anyone can take hold of it and spin it — the cursor changes to a hand over it to say so.
  *
- * It is a canvas rather than SVG because every dot moves on every frame; eighteen thousand elements
- * in the document would not hold sixty frames a second. The dots are gathered into a handful of
- * paths by how near the front they are, so a frame costs a few fills rather than a few thousand.
+ * It is a canvas rather than SVG because every particle moves on every frame; tens of thousands
+ * of elements in the document would not hold sixty frames a second. The sky, the rim and the
+ * body never move, so they are painted once onto their own canvas underneath and left alone;
+ * only the particles are redrawn, gathered into a few paths by size so a frame costs a handful
+ * of fills rather than thousands.
  */
 import { useEffect, useRef } from "react";
 import { RUNS, STEP } from "../data/land.js";
@@ -16,20 +19,20 @@ import { reducedMotion } from "../lib/ui.jsx";
 const TAU = Math.PI * 2;
 const RAD = Math.PI / 180;
 
-/** Unwrap the land grid into unit vectors on the sphere. Done once, kept for every later mount. */
+/** The land grid, as one unit vector per land cell. Done once, kept for every later mount. */
 let CACHE = null;
 function land() {
   if (CACHE) return CACHE;
   const bytes = atob(RUNS);
   const rows = Math.round(180 / STEP);
 
-  // How many slots each row holds, and where each row starts in the slot run.
+  // How many cells each row holds, and where each row starts in the run.
   const width = new Int32Array(rows);
-  const start = new Int32Array(rows + 1);
+  const first = new Int32Array(rows + 1);
   for (let r = 0; r < rows; r++) {
     const lat = -90 + STEP * (r + 0.5);
     width[r] = Math.max(1, Math.round((360 * Math.cos(lat * RAD)) / STEP));
-    start[r + 1] = start[r] + width[r];
+    first[r + 1] = first[r] + width[r];
   }
 
   const xs = [];
@@ -48,10 +51,10 @@ function land() {
     run += b;
     if (isLand) {
       for (let k = 0; k < run; k++) {
-        const s = slot + k;
-        while (row + 1 < rows && s >= start[row + 1]) row++;
+        const t = slot + k;
+        while (row + 1 < rows && t >= first[row + 1]) row++;
         const lat = (-90 + STEP * (row + 0.5)) * RAD;
-        const lon = (-180 + (360 * (s - start[row])) / width[row]) * RAD;
+        const lon = (-180 + (360 * (t - first[row])) / width[row]) * RAD;
         const c = Math.cos(lat);
         xs.push(c * Math.sin(lon));
         ys.push(Math.sin(lat));
@@ -61,40 +64,45 @@ function land() {
     slot += run;
     isLand = !isLand;
   }
-  CACHE = { x: Float32Array.from(xs), y: Float32Array.from(ys), z: Float32Array.from(zs) };
+
+  // A fixed scatter: which cells carry a particle, how big it is, and where it sits inside its
+  // cell. Worked out from the cell's number, so the world is the same world on every visit.
+  const n = xs.length;
+  const grade = new Float32Array(n);
+  const jx = new Float32Array(n);
+  const jy = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const hash = Math.imul(i + 1, 2654435761) >>> 0;
+    grade[i] = ((hash >>> 8) & 1023) / 1023;
+    jx[i] = (((hash >>> 18) & 255) / 255 - 0.5) * 1.6;
+    jy[i] = ((hash & 255) / 255 - 0.5) * 1.6;
+  }
+  CACHE = { x: Float32Array.from(xs), y: Float32Array.from(ys), z: Float32Array.from(zs), grade, jx, jy, n };
   return CACHE;
 }
 
-const BANDS = 5; // dots are sorted into this many paths by depth, brightest at the front
 const SPIN = 0.052; // radians a second, left to itself
 
 /* Where the globe sits. Its middle falls below the panel, so what shows is the crown of the
-   world: a wide arc of limb with the land coming over it, rising behind the words. The tilt
-   decides which latitudes ride that crown — far enough over for the continents to be the shape
-   people know, rather than the rings of dots you get looking straight down on a pole. */
+   world under a long shallow arc of horizon. The tilt decides which latitudes ride that crown. */
 const CREST = 0.14; // where the top of the globe sits, as a share of the panel's height
-const TILT = 34 * RAD;
-const TILT_MIN = 14 * RAD;
+const TILT = 19 * RAD;
+const TILT_MIN = 8 * RAD;
 const TILT_MAX = 74 * RAD;
 /* It starts with home in the middle of the panel: turning the globe by the opposite of a place's
    longitude brings that place round to face the viewer, and here that place is Britain. */
 const HOME_LON = -2;
 const START = -HOME_LON * RAD;
-/* How big to draw it. A narrow panel gets a globe wider than itself, cropped at both sides, so a
-   phone sees the same close view of the world a desktop does rather than a small whole ball. */
+
+/** How big to draw it. A narrow panel gets a globe wider than itself, cropped at both sides, so a
+    phone sees the same close view of the world a desktop does rather than a small whole ball. */
 const globeR = (w, h) => {
   const t = Math.min(1, Math.max(0, (w - 520) / 580));
   return Math.max(w * (0.85 - 0.43 * t), h * 0.42);
 };
 
-/* The sky. Stars thin out towards the middle of the panel, where the words are, and a couple of
-   wide arcs stand off the limb to give the empty half something to hold. Both are worked out from
-   a fixed seed, so the sky is the same sky on every visit. */
-const STAR_AREA = 5200; // one star per this many square pixels
-const seeded = (n) => () => {
-  n = (n * 1664525 + 1013904223) % 4294967296;
-  return n / 4294967296;
-};
+const SIZES = 4; // particles are gathered into this many paths by size
+const KEEP = 0.5; // the share of land cells that carry a particle
 
 export function Globe() {
   const hostRef = useRef(null);
@@ -112,7 +120,6 @@ export function Globe() {
 
     const pts = land();
     const view = { w: 0, h: 0, dpr: 1, crest: CREST };
-
     const turn = { yaw: START, pitch: TILT, vel: 0, drag: null };
     let raf = 0;
     let last = 0;
@@ -131,7 +138,7 @@ export function Globe() {
       }
     };
 
-    /* ---- the still half: sky, limb and the dark body, painted only when the size changes ---- */
+    /* ---- the still half: the dark body and the lit horizon, painted only on a resize ---- */
     const paintSky = () => {
       const { w, h, dpr, crest } = view;
       const R = globeR(w, h);
@@ -140,53 +147,49 @@ export function Globe() {
       sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       sctx.clearRect(0, 0, w, h);
 
-      // Stars, so the empty half of the panel is sky rather than nothing. They keep away from the
-      // middle, where the words are, and from the globe, which would cover them anyway.
-      const rnd = seeded(20261201);
-      const mid = h * crest * 0.46;
-      sctx.fillStyle = "#C9D2FF";
-      for (let i = 0, n = Math.round((w * h) / STAR_AREA); i < n; i++) {
-        const x = rnd() * w;
-        const y = rnd() * h;
-        const grade = rnd();
-        if (Math.hypot(x - cx, y - cy) < R + 10) continue;
-        const clear = Math.min(1, Math.abs(y - mid) / (h * 0.22));
-        const a = (0.12 + 0.5 * grade * grade) * (0.25 + 0.75 * clear);
-        sctx.globalAlpha = a;
-        const s = 0.5 + grade * 1.1;
-        sctx.beginPath();
-        sctx.arc(x, y, s, 0, TAU);
-        sctx.fill();
-      }
-      sctx.globalAlpha = 1;
-
-      // The sky around the limb: a wide bloom, then the bright edge itself.
-      sctx.globalCompositeOperation = "lighter";
-      const bloom = sctx.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.5);
-      bloom.addColorStop(0, "rgba(104,88,210,.24)");
-      bloom.addColorStop(0.3, "rgba(96,80,196,.09)");
-      bloom.addColorStop(1, "rgba(96,80,196,0)");
-      sctx.fillStyle = bloom;
-      sctx.fillRect(0, Math.max(0, h * crest - R * 0.5), w, h);
-
-      const rim = sctx.createRadialGradient(cx, cy, R * 0.955, cx, cy, R * 1.035);
-      rim.addColorStop(0, "rgba(150,132,255,0)");
-      rim.addColorStop(0.52, "rgba(186,176,255,.5)");
-      rim.addColorStop(0.7, "rgba(150,134,250,.24)");
-      rim.addColorStop(1, "rgba(146,130,248,0)");
-      sctx.fillStyle = rim;
-      sctx.fillRect(0, 0, w, h);
-      sctx.globalCompositeOperation = "source-over";
-
-      // The body of the globe, dark, with the light coming over the shoulder.
-      const body = sctx.createRadialGradient(cx - R * 0.44, cy - R * 0.6, R * 0.03, cx, cy, R);
-      body.addColorStop(0, "#131A3B");
-      body.addColorStop(0.42, "#090D24");
-      body.addColorStop(1, "#04060F");
+      // The body: all but black, carrying the navy the rest of the site is built on.
+      const body = sctx.createRadialGradient(cx, cy - R * 0.5, R * 0.05, cx, cy, R);
+      body.addColorStop(0, "#070B1C");
+      body.addColorStop(0.6, "#03050E");
+      body.addColorStop(1, "#010208");
       sctx.beginPath();
       sctx.arc(cx, cy, R, 0, TAU);
       sctx.fillStyle = body;
       sctx.fill();
+
+      // Arcs standing off the globe. Each one touches the crown and curves away from it, so
+      // they gather at the top of the world and fan out across the empty corners.
+      sctx.globalCompositeOperation = "lighter";
+      sctx.lineWidth = Math.max(0.8, R * 0.0011);
+      const tx = cx;
+      const ty = cy - R; // where they all meet
+      for (const [k, a] of [
+        [0.34, 0.2],
+        [0.62, 0.17],
+        [1.15, 0.15],
+        [2.3, 0.12],
+        [4.8, 0.1],
+        [11, 0.08],
+      ]) {
+        const rho = R * k;
+        sctx.beginPath();
+        sctx.arc(tx, ty - rho, rho, 0, TAU);
+        sctx.strokeStyle = `rgba(147,165,255,${a})`;
+        sctx.stroke();
+      }
+
+      // The horizon: a thin bright line with the atmosphere bleeding either side of it.
+      const air = sctx.createRadialGradient(cx, cy, R * 0.55, cx, cy, R * 1.42);
+      air.addColorStop(0, "rgba(28,40,120,0)");
+      air.addColorStop(0.34, "rgba(40,54,140,.16)");
+      air.addColorStop(0.49, "rgba(96,114,224,.42)");
+      air.addColorStop(0.516, "rgba(201,210,255,.62)");
+      air.addColorStop(0.55, "rgba(110,128,236,.34)");
+      air.addColorStop(0.68, "rgba(60,76,180,.14)");
+      air.addColorStop(1, "rgba(38,50,140,0)");
+      sctx.fillStyle = air;
+      sctx.fillRect(0, 0, w, h);
+      sctx.globalCompositeOperation = "source-over";
     };
 
     /* ---- one frame: only the land moves, so only the land is redrawn ---- */
@@ -198,36 +201,49 @@ export function Globe() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, Math.max(0, h * crest - 2), w, h);
 
-      // The land. One pass over every dot, each one sorted into a band by how near the front it is.
       const sy = Math.sin(turn.pitch);
       const cyy = Math.cos(turn.pitch);
       const sa = Math.sin(turn.yaw);
       const ca = Math.cos(turn.yaw);
-      const dot = Math.max(1.1, R * 0.0038);
-      const bands = [];
-      for (let b = 0; b < BANDS; b++) bands.push(new Path2D());
+      const unit = Math.max(0.5, R * STEP * RAD * 0.5);
 
-      const { x: px, y: py, z: pz } = pts;
-      for (let i = 0; i < px.length; i++) {
+      // Particles are sorted into paths by how near the horizon they lie, and each path is
+      // filled once: light gathers at the rim, so the land there is bright and the land in the
+      // middle of the disc is barely there. Size is the particle's own, settled in advance.
+      const paths = [];
+      for (let s = 0; s < SIZES; s++) paths.push(new Path2D());
+      const { x: px, y: py, z: pz, grade, jx, jy, n } = pts;
+      for (let i = 0; i < n; i++) {
+        const g = grade[i];
+        if (g > KEEP) continue;
         const x0 = px[i];
         const y0 = py[i];
         const z0 = pz[i];
         const x1 = x0 * ca + z0 * sa;
         const z1 = z0 * ca - x0 * sa;
         const z2 = y0 * sy + z1 * cyy;
-        if (z2 <= 0.012) continue; // the far side of the world
-        const y2 = y0 * cyy - z1 * sy;
-        const sxp = cx + R * x1;
+        if (z2 <= 0) continue; // the far side of the world
+        const sxp = cx + R * x1 + jx[i] * unit;
         if (sxp < -4 || sxp > w + 4) continue;
-        const syp = cy - R * y2;
+        const syp = cy - R * (y0 * cyy - z1 * sy) + jy[i] * unit;
         if (syp < -4 || syp > h + 4) continue;
-        const b = Math.min(BANDS - 1, (z2 * BANDS) | 0);
-        const s = dot * (0.62 + 0.38 * z2);
-        bands[b].rect(sxp - s, syp - s, s * 2, s * 2);
+        const t = g / KEEP;
+        const dx = (sxp - cx) / R;
+        const dy = (syp - cy) / R;
+        const d = Math.min(1, Math.sqrt(dx * dx + dy * dy));
+        const s = Math.min(SIZES - 1, (d * d * d * SIZES) | 0);
+        const rad = unit * (0.22 + 0.58 * t * t);
+        // Below about a pixel a square and a circle are the same handful of pixels, and squares
+        // are far cheaper to lay down, so only the few large particles are drawn round.
+        if (rad < 1.1) paths[s].rect(sxp - rad, syp - rad, rad * 2, rad * 2);
+        else {
+          paths[s].moveTo(sxp + rad, syp);
+          paths[s].arc(sxp, syp, rad, 0, TAU);
+        }
       }
-      for (let b = 0; b < BANDS; b++) {
-        ctx.fillStyle = `rgba(226,232,255,${(0.2 + (0.36 * b) / (BANDS - 1)).toFixed(3)})`;
-        ctx.fill(bands[b]);
+      for (let s = 0; s < SIZES; s++) {
+        ctx.fillStyle = `rgba(205,214,252,${(0.1 + (0.46 * s) / (SIZES - 1)).toFixed(3)})`;
+        ctx.fill(paths[s]);
       }
     };
 
@@ -236,9 +252,7 @@ export function Globe() {
       raf = 0;
       const dt = last ? Math.min(0.05, (t - last) / 1000) : 0;
       last = t;
-      if (turn.drag) {
-        // held: the hand sets the angle, nothing else moves it
-      } else {
+      if (!turn.drag) {
         turn.yaw += (reducedMotion() ? 0 : SPIN) * dt + turn.vel * dt;
         turn.vel *= Math.pow(0.12, dt); // the throw dies away in about a second
         if (Math.abs(turn.vel) < 0.002) turn.vel = 0;
@@ -261,8 +275,7 @@ export function Globe() {
     /* ---- taking hold of it ---- */
     const down = (e) => {
       if (e.button != null && e.button !== 0) return;
-      const R = globeR(view.w, view.h);
-      turn.drag = { x: e.clientX, y: e.clientY, t: e.timeStamp, R };
+      turn.drag = { x: e.clientX, y: e.clientY, t: e.timeStamp, R: globeR(view.w, view.h) };
       turn.vel = 0;
       host.classList.add("held");
       cvs.setPointerCapture?.(e.pointerId);

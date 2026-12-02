@@ -2050,18 +2050,21 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
    itself until someone spins it. The words sit over a scrim so the bloom never reaches them,
    and the arrow at the foot carries you on to the studies. */
 .home-hero{min-height:clamp(440px,62svh,700px);display:flex;flex-direction:column;justify-content:center;
-  padding-top:clamp(32px,4vw,64px);padding-bottom:clamp(80px,11vh,150px)}
+  padding-top:clamp(32px,4vw,64px);padding-bottom:clamp(80px,11vh,150px);
+  /* Night, so the lit rim of the globe has something to be lit against. It leaves the header's
+     navy at the very top so the two panels meet without a seam. */
+  background:linear-gradient(to bottom,var(--navy) 0,#0A0F22 12%,#04060F 48%,#020309 100%)}
 /* On a phone the same proportions leave the words marooned, so the panel closes up around them. */
 @media (max-width:640px){
   .home-hero{min-height:clamp(360px,46svh,500px);padding-top:36px;padding-bottom:70px}
 }
 .globe{position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:pan-y;
-  -webkit-mask-image:linear-gradient(to bottom,#000 0 66%,rgba(0,0,0,.72) 86%,rgba(0,0,0,0) 100%);
-  mask-image:linear-gradient(to bottom,#000 0 66%,rgba(0,0,0,.72) 86%,rgba(0,0,0,0) 100%)}
+  -webkit-mask-image:linear-gradient(to bottom,#000 0 50%,rgba(0,0,0,.55) 78%,rgba(0,0,0,0) 100%);
+  mask-image:linear-gradient(to bottom,#000 0 50%,rgba(0,0,0,.55) 78%,rgba(0,0,0,0) 100%)}
 .globe.held{cursor:grabbing}
 .globe canvas{position:absolute;inset:0;display:block;touch-action:pan-y}
 .home-scrim{position:absolute;inset:0;pointer-events:none;
-  background:radial-gradient(86% 46% at 50% 46%,rgba(27,36,71,.82) 0%,rgba(27,36,71,.6) 48%,rgba(27,36,71,0) 84%)}
+  background:radial-gradient(82% 46% at 50% 45%,rgba(3,5,14,.86) 0%,rgba(3,5,14,.58) 52%,rgba(3,5,14,0) 88%)}
 .home-inner{position:relative;z-index:2}
 
 .hscroll{position:absolute;left:50%;bottom:clamp(26px,4.5vh,52px);transform:translateX(-50%);z-index:2;
