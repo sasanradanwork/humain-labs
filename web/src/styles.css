@@ -2053,7 +2053,7 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
   padding-top:clamp(32px,4vw,64px);padding-bottom:clamp(80px,11vh,150px);
   /* Night, so the lit rim of the globe has something to be lit against. It leaves the header's
      navy at the very top so the two panels meet without a seam. */
-  background:linear-gradient(to bottom,var(--navy) 0,#0A0F22 12%,#04060F 48%,#020309 100%)}
+  background:linear-gradient(to bottom,var(--navy) 0,#04060F 26%,#04060F 100%)}
 /* On a phone the same proportions leave the words marooned, so the panel closes up around them. */
 @media (max-width:640px){
   .home-hero{min-height:clamp(360px,46svh,500px);padding-top:36px;padding-bottom:70px}
