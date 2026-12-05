@@ -477,6 +477,37 @@ test("every endpoint guards itself, because the platform no longer does", () => 
     assert.ok(dev.includes("H." + name), name + " is missing from the preview server");
 });
 
+test("sessions can be signed without anyone setting a secret", () => {
+  const A = require("../src/lib/accounts");
+  const had = { auth: process.env.AUTH_SECRET, cosmos: process.env.COSMOS_KEY };
+  delete process.env.AUTH_SECRET;
+  delete process.env.COSMOS_KEY;
+  assert.equal(A.secret(), null, "with nothing configured at all there is no key");
+
+  // Every deployment has a database key, because nothing works without one.
+  process.env.COSMOS_KEY = "a-cosmos-primary-key-value";
+  const fallback = A.secret();
+  assert.equal(typeof fallback, "string");
+  assert.ok(fallback.length >= 32);
+  assert.equal(A.secret(), fallback, "it has to be the same key on the next request");
+  // One-way: a cookie signed with it gives nothing away about the database.
+  assert.equal(fallback.includes("a-cosmos-primary-key-value"), false);
+  // And a session signed with it works.
+  const token = A.signSession({ id: "acct", email: "a@b.co", sessions: 0 });
+  assert.equal(A.readSession(token).details, "a@b.co");
+
+  // An explicit setting still wins, so a deployment can pin its own.
+  process.env.AUTH_SECRET = "an-explicit-secret-value";
+  assert.equal(A.secret(), "an-explicit-secret-value");
+  // Which means a session signed with the derived key stops working once one is pinned.
+  assert.equal(A.readSession(token), null);
+
+  if (had.auth) process.env.AUTH_SECRET = had.auth;
+  else delete process.env.AUTH_SECRET;
+  if (had.cosmos) process.env.COSMOS_KEY = had.cosmos;
+  else delete process.env.COSMOS_KEY;
+});
+
 test("the API says what this deployment can do, without saying how", async () => {
   process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
   process.env.DEV_SHOW_CODES = "1";
@@ -504,6 +535,113 @@ test("the API says what this deployment can do, without saying how", async () =>
   assert.equal(noMail.status, 503);
   assert.match(noMail.json.error, /Get in touch/);
   process.env.DEV_SHOW_CODES = "1";
+});
+
+test("the API makes the containers it needs rather than assuming they are there", async () => {
+  // A deployment whose template ran before a container was added would otherwise fail on
+  // first use, and fail obscurely: a read against a missing container comes back as "no
+  // such document". Stand in a fake Cosmos client and watch what the repo asks for.
+  const made = { databases: [], containers: [] };
+  const container = {
+    items: { upsert: async (d) => ({ resource: d }), query: () => ({ fetchAll: async () => ({ resources: [] }) }) },
+    item: () => ({ read: async () => ({ resource: null }), delete: async () => {} }),
+  };
+  const fake = {
+    CosmosClient: class {
+      constructor() {
+        this.databases = {
+          createIfNotExists: async ({ id }) => {
+            made.databases.push(id);
+            return {
+              database: {
+                containers: {
+                  createIfNotExists: async (spec) => {
+                    made.containers.push(spec);
+                    return { container };
+                  },
+                },
+              },
+            };
+          },
+        };
+      }
+    },
+  };
+  const key = require.resolve("@azure/cosmos");
+  const had = require.cache[key];
+  require.cache[key] = { id: key, filename: key, loaded: true, exports: fake };
+  try {
+    delete require.cache[require.resolve("../src/lib/repo")];
+    const { cosmosRepo, PARTITION } = require("../src/lib/repo");
+    process.env.COSMOS_DATABASE = "humain";
+    const repo = cosmosRepo();
+
+    await repo.get("accounts", "x");
+    assert.deepEqual(made.databases, ["humain"]);
+    assert.deepEqual(made.containers, [{ id: "accounts", partitionKey: { paths: ["/id"] } }]);
+
+    // Once per container per process, not once per call.
+    await repo.get("accounts", "y");
+    await repo.upsert("accounts", { id: "z" });
+    assert.equal(made.containers.length, 1);
+
+    // Applications are partitioned by study, and that has to survive this.
+    await repo.all("applications");
+    assert.deepEqual(made.containers[1], { id: "applications", partitionKey: { paths: ["/studyId"] } });
+
+    // Every container the code knows about can be made.
+    for (const name of Object.keys(PARTITION)) await repo.all(name);
+    assert.equal(made.containers.length, Object.keys(PARTITION).length);
+    await assert.rejects(() => repo.all("not-a-container"));
+  } finally {
+    if (had) require.cache[key] = had;
+    else delete require.cache[key];
+    delete require.cache[require.resolve("../src/lib/repo")];
+  }
+});
+
+test("an account stops answering after a run of wrong passwords", async () => {
+  process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
+  const repo = fresh();
+  const t0 = Date.parse("2026-12-05T10:00:00Z");
+  await H.registerAccount({ repo, body: { email: "lock@example.com", password: "the right password", name: "Lock" }, now: t0 });
+  const wrong = (now) => run(H.signInAccount, { repo, body: { email: "lock@example.com", password: "not the password" }, now });
+  const right = (now) => run(H.signInAccount, { repo, body: { email: "lock@example.com", password: "the right password" }, now });
+
+  // Four wrong answers are just wrong answers.
+  for (let i = 0; i < 4; i++) assert.equal((await wrong(t0)).status, 401, "guess " + i);
+  // Getting it right clears the slate rather than carrying the count forward.
+  assert.equal((await right(t0)).status, 200);
+  assert.equal((await repo.get("accounts", (await repo.all("accounts"))[0].id)).failed, null);
+
+  // Five in a row, and it stops answering.
+  for (let i = 0; i < 5; i++) await wrong(t0);
+  const locked = await right(t0);
+  assert.equal(locked.status, 429, "the right password should not get in during the wait");
+  assert.match(locked.json.error, /Try again in \d+ seconds, or reset your password/);
+
+  // A second run of guesses, once the first wait has passed, waits longer than the first.
+  for (let i = 0; i < 5; i++) await wrong(t0 + 61000);
+  assert.match((await right(t0 + 61000)).json.error, /5 minutes/);
+
+  // The wait passes and the right password gets in, which clears the history: someone who
+  // mistypes theirs on a bad day is not treated as an attacker for ever.
+  assert.equal((await right(t0 + 400000)).status, 200);
+  assert.equal((await repo.get("accounts", (await repo.all("accounts"))[0].id)).failed, null);
+
+  // Proving you can read the mailbox beats waiting: a reset clears the lock.
+  process.env.DEV_SHOW_CODES = "1";
+  for (let i = 0; i < 5; i++) await wrong(t0 + 400000);
+  assert.equal((await right(t0 + 400000)).status, 429);
+  const started = await H.resetStart({ repo, body: { email: "lock@example.com" }, now: t0 + 400000 });
+  await H.resetConfirm({ repo, body: { email: "lock@example.com", code: started.json.devCode, password: "a different password" }, now: t0 + 401000 });
+  assert.equal((await run(H.signInAccount, { repo, body: { email: "lock@example.com", password: "a different password" }, now: t0 + 401000 })).status, 200);
+
+  // An address with no account is never locked, since that would say it exists.
+  for (let i = 0; i < 8; i++) {
+    const r = await run(H.signInAccount, { repo, body: { email: "nobody@example.com", password: "guessing" }, now: t0 });
+    assert.equal(r.status, 401, "guess " + i);
+  }
 });
 
 test("resetting a forgotten password", async () => {

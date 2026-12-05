@@ -18,7 +18,7 @@ const { sessionIsLive } = require("../src/lib/accounts");
 
 const PORT = Number(process.env.PORT || 4280);
 process.env.DEV_SHOW_CODES = "1";
-process.env.AUTH_SECRET = process.env.AUTH_SECRET || "local-preview-only-secret-not-for-deployment";
+if (process.env.DEV_NO_AUTH_SECRET !== "1") process.env.AUTH_SECRET = process.env.AUTH_SECRET || "local-preview-only-secret-not-for-deployment";
 process.env.AUTH_INSECURE_COOKIE = "1"; // the preview is plain http // no email service locally: verification codes are shown on screen
 
 // Crossref is reached over the internet, which a development machine may not have.

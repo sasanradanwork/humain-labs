@@ -4,6 +4,23 @@
 export const SHIPPED = [
   {
     date: "2026-12-05",
+    title: "Sign-in hardened, and the database sets itself up",
+    body:
+      "An account stops answering after five wrong passwords in a row, and waits longer after each further run \u2014 a minute, then " +
+      "five, then fifteen, then an hour. Getting it right clears the history, and resetting your password clears the wait, so proving " +
+      "you can read your email beats sitting it out. The API also creates the containers it needs now, rather than assuming the " +
+      "deployment template has run since they were added.",
+  },
+  {
+    date: "2026-12-05",
+    title: "Fixed: password sign-in said it wasn't available",
+    body:
+      "Signing in with a password needs a key to sign the session with, and a deployment that didn't have that setting refused " +
+      "everyone rather than working. It now derives one from the database key, which every deployment has, so there is nothing to " +
+      "remember to set. Setting it explicitly still wins, and still keeps sessions independent of database key rotation.",
+  },
+  {
+    date: "2026-12-05",
     title: "Fixed: registering with a password was turned away",
     body:
       "The host was set to require a Microsoft or GitHub session on every API call, so a request to register with an email address " +

@@ -24,11 +24,30 @@ const KEY_BYTES = 64;
 const SESSION_DAYS = 30;
 const COOKIE = "humain_session";
 
-/** The signing key. A deployment without one set cannot issue sessions, and says so. */
+/**
+ * The key sessions are signed with.
+ *
+ * AUTH_SECRET if one is set. Where it isn't, one is derived from the database key, which
+ * every deployment already has because nothing works without it. That is a deliberate
+ * choice: a sign-in that depends on an operator remembering to add a setting is a sign-in
+ * that will be broken on somebody's deployment, and the failure lands on the person trying
+ * to register rather than on whoever could fix it.
+ *
+ * Deriving it through HMAC with a fixed label is the ordinary way to split one secret into
+ * several: the result is one-way, so a session cookie says nothing about the database key,
+ * and the label keeps this key separate from anything else derived the same way. It is
+ * stable across restarts and instances, which is what sessions need. Rotating the database
+ * key changes it, and everyone signs in again — worth knowing, and no worse than the
+ * alternative of nobody being able to sign in at all.
+ */
+let derived = null;
 function secret() {
   const s = process.env.AUTH_SECRET;
-  if (!s || s.length < 16) return null;
-  return s;
+  if (s && s.length >= 16) return s;
+  const key = process.env.COSMOS_KEY;
+  if (!key) return null;
+  if (!derived) derived = crypto.createHmac("sha256", key).update("humain-labs/session-signing/v1").digest("hex");
+  return derived;
 }
 
 const b64url = (buf) => Buffer.from(buf).toString("base64url");

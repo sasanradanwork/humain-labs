@@ -266,15 +266,55 @@ async function registerAccount({ repo, body, now = Date.now() }) {
   return { status: 201, json: { user: { name: email, provider: "password" } }, cookie: A.sessionCookie(A.signSession({ id, email, sessions: 0 }, now)) };
 }
 
+/**
+ * How many wrong passwords in a row before an account stops answering, and for how long.
+ *
+ * scrypt already makes each guess cost something, but cost alone does not stop a patient
+ * attacker working through a list. After a run of failures the account refuses to be
+ * guessed at for a while, and the wait grows with each further run, so a slow attack
+ * becomes a hopeless one. A correct password clears the count, so somebody who mistypes
+ * theirs a few times and then gets it right is never held up.
+ */
+const LOCK_AFTER = 5;
+const LOCK_STEPS = [60, 300, 900, 3600]; // seconds, by how many runs of failures there have been
+
+function lockState(doc, now) {
+  const f = (doc && doc.failed) || null;
+  if (!f || !f.until || f.until <= now) return null;
+  return Math.ceil((f.until - now) / 1000);
+}
+
 async function signInAccount({ repo, body, now = Date.now() }) {
   if (!A.secret()) throw new HttpError(503, NO_PASSWORDS);
   const b = body || {};
   const email = V.email(b.email, "Email", { required: true }).toLowerCase();
   const doc = await repo.get("accounts", accountKey(email));
+
+  const waiting = lockState(doc, now);
+  if (waiting)
+    throw new HttpError(
+      429,
+      `Too many wrong passwords. Try again in ${waiting < 90 ? `${waiting} seconds` : `${Math.ceil(waiting / 60)} minutes`}, or reset your password.`
+    );
+
   // Hash anyway when there is no account, so a missing address and a wrong password take
   // the same time to answer and the form cannot be used to find out who has registered.
   const okPassword = doc ? A.passwordMatches(String(b.password || ""), doc.password) : A.passwordMatches(String(b.password || ""), A.hashPassword("no account here"));
-  if (!doc || !okPassword) throw new HttpError(401, WRONG);
+  if (!doc || !okPassword) {
+    if (doc) {
+      const had = doc.failed || { count: 0, runs: 0 };
+      const count = had.count + 1;
+      const failed =
+        count >= LOCK_AFTER
+          ? { count: 0, runs: had.runs + 1, until: now + LOCK_STEPS[Math.min(had.runs, LOCK_STEPS.length - 1)] * 1000 }
+          : { count, runs: had.runs, until: 0 };
+      await repo.upsert("accounts", { ...doc, failed });
+    }
+    throw new HttpError(401, WRONG);
+  }
+
+  // Right first time or right in the end, the slate is clean either way.
+  if (doc.failed) await repo.upsert("accounts", { ...doc, failed: null });
   return { status: 200, json: { user: { name: doc.email, provider: "password" } }, cookie: A.sessionCookie(A.signSession({ id: doc.id, email: doc.email, sessions: doc.sessions || 0 }, now)) };
 }
 
@@ -364,7 +404,9 @@ async function resetConfirm({ repo, body, now = Date.now() }) {
   // anyone still holding a session on the old password.
   const { reset, ...rest } = doc;
   const sessions = (doc.sessions || 0) + 1;
-  await repo.upsert("accounts", { ...rest, password: A.hashPassword(password), sessions, updatedAt: today(now) });
+  // Proving you can read the mailbox is a better answer than waiting out a lock, so it
+  // clears one. Otherwise the way out of being locked out would be to do nothing.
+  await repo.upsert("accounts", { ...rest, password: A.hashPassword(password), sessions, failed: null, updatedAt: today(now) });
   return {
     status: 200,
     json: { user: { name: doc.email, provider: "password" } },

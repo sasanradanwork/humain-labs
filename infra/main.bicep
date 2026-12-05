@@ -113,6 +113,8 @@ resource siteSettings 'Microsoft.Web/staticSites/config@2023-01-01' = {
     // Signs the session cookie for email-and-password sign-in. Derived from the deployment
     // so it is stable across redeployments of the same resource group — change the resource
     // group or this string and every session signed with the old one simply stops working.
+    // A deployment without this setting is not broken: the API derives a key from the
+    // database key instead. Setting it here keeps sessions independent of key rotation.
     AUTH_SECRET: '${uniqueString(resourceGroup().id, 'humain-auth')}${uniqueString(cosmos.id, 'humain-session')}'
   }
 }

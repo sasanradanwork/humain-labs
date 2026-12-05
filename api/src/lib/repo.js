@@ -12,23 +12,54 @@ function cosmosRepo() {
   const client = process.env.COSMOS_CONNECTION_STRING
     ? new CosmosClient(process.env.COSMOS_CONNECTION_STRING)
     : new CosmosClient({ endpoint: process.env.COSMOS_ENDPOINT, key: process.env.COSMOS_KEY });
-  const db = client.database(process.env.COSMOS_DATABASE || "humain");
-  const c = (name) => db.container(name);
+  const dbName = process.env.COSMOS_DATABASE || "humain";
+
+  /**
+   * Make sure the container exists before using it, once per container per process.
+   *
+   * The template creates them, but a deployment whose template ran before a container was
+   * added would otherwise fail on first use — and fail obscurely, because a read against a
+   * container that isn't there comes back as "no such document" rather than "no such
+   * container". That lands on whoever is registering, not on whoever could fix it, so the
+   * API makes its own containers instead of assuming someone has.
+   */
+  const ready = new Map();
+  function c(name) {
+    if (!ready.has(name)) {
+      const key = PARTITION[name];
+      if (!key) throw new Error(`Unknown container ${name}`);
+      ready.set(
+        name,
+        client.databases
+          .createIfNotExists({ id: dbName })
+          .then(({ database }) => database.containers.createIfNotExists({ id: name, partitionKey: { paths: ["/" + key] } }))
+          .then(({ container }) => container)
+          .catch((e) => {
+            // Don't cache a failure: a transient error here would otherwise poison the
+            // container for the life of the process.
+            ready.delete(name);
+            throw e;
+          })
+      );
+    }
+    return ready.get(name);
+  }
+
   return {
     async all(name) {
-      const { resources } = await c(name).items.query("SELECT * FROM c").fetchAll();
+      const { resources } = await (await c(name)).items.query("SELECT * FROM c").fetchAll();
       return resources.map(strip);
     },
     async where(name, field, value) {
       if (!QUERYABLE.has(field)) throw new Error(`Field ${field} is not queryable`);
-      const { resources } = await c(name).items
+      const { resources } = await (await c(name)).items
         .query({ query: `SELECT * FROM c WHERE c.${field} = @v`, parameters: [{ name: "@v", value }] })
         .fetchAll();
       return resources.map(strip);
     },
     async get(name, id, pk) {
       try {
-        const { resource } = await c(name).item(id, pk ?? id).read();
+        const { resource } = await (await c(name)).item(id, pk ?? id).read();
         return resource ? strip(resource) : null;
       } catch (e) {
         if (e.code === 404) return null;
@@ -36,11 +67,11 @@ function cosmosRepo() {
       }
     },
     async upsert(name, doc) {
-      await c(name).items.upsert(doc);
+      await (await c(name)).items.upsert(doc);
       return doc;
     },
     async remove(name, id, pk) {
-      try { await c(name).item(id, pk ?? id).delete(); } catch (e) { if (e.code !== 404) throw e; }
+      try { await (await c(name)).item(id, pk ?? id).delete(); } catch (e) { if (e.code !== 404) throw e; }
     },
   };
 }
