@@ -4,6 +4,14 @@
 export const SHIPPED = [
   {
     date: "2026-12-05",
+    title: "Fixed: the institution search failed on the deployed site",
+    body:
+      "Looking an institution up asked for a helper that was never written. The preview supplies its own stand-in for the registry, " +
+      "so the gap was invisible there and a server error everywhere else. The helper exists now, with a timeout so a slow registry " +
+      "can't hold a request open, and a registry that is down reads as that rather than as a fault here.",
+  },
+  {
+    date: "2026-12-05",
     title: "Sign-in hardened, and the database sets itself up",
     body:
       "An account stops answering after five wrong passwords in a row, and waits longer after each further run \u2014 a minute, then " +

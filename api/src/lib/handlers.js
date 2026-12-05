@@ -969,6 +969,32 @@ async function studyApplicants({ repo, principal, params }) {
 // only needs a signed-in account. Asking for a saved profile first made setting one up
 // impossible: the institution is a required field, and you cannot pick one until the
 // profile exists, which it cannot until the field is filled.
+/**
+ * Fetching JSON from a public registry.
+ *
+ * Named and given a timeout because the alternative — an inline fetch — leaves a request
+ * to somebody else's server able to hold a function open until the platform kills it. The
+ * User-Agent says who is calling, which is what registries ask of anyone using them
+ * without a key.
+ *
+ * The preview server passes its own stand-in for this, which is why its absence was
+ * invisible until a deployment tried to use it.
+ */
+async function defaultHttp(url, ms = 8000) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ms);
+  try {
+    const res = await fetch(url, {
+      signal: stop.signal,
+      headers: { Accept: "application/json", "User-Agent": "HumAIn Labs (https://humainlabs.ai)" },
+    });
+    if (!res.ok) throw new Error(`${res.status} from ${new URL(url).host}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function rorSearch({ repo, principal, params, query, http = defaultHttp }) {
   needUser(principal);
   const q = V.str(query ?? params?.q, "Search", { required: true, max: 120 });

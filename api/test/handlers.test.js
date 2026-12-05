@@ -537,6 +537,72 @@ test("the API says what this deployment can do, without saying how", async () =>
   process.env.DEV_SHOW_CODES = "1";
 });
 
+test("no handler falls over on a default it was never given", async () => {
+  // The preview server injects stand-ins for the outside world — the DOI registry, the ROR
+  // registry — so a default parameter naming something that doesn't exist is invisible
+  // locally and a 500 in deployment. That is exactly how the institution search shipped
+  // broken. Call each handler the way the deployed route does, with nothing injected, and
+  // insist the failure is never a ReferenceError.
+  const principal = user("u-x");
+  // A repo of its own for each one, so a handler that writes can't disturb another test.
+  const ctxFor = () => ({ repo: fresh(), principal, params: { id: "x" }, query: "Coventry", body: {}, mailer: null });
+  // identityEvent/idWebhook are driven by a signed webhook rather than a route, and
+  // statusData keeps a throttle outside any repo, so calling it here would disturb the
+  // test that checks the throttle. Neither takes an injected default, so neither is at
+  // risk of the fault this test is for.
+  const skip = new Set(["identityEvent", "idWebhook", "statusData"]);
+  const names = [...fs.readFileSync(path.join(__dirname, "../src/index.js"), "utf8").matchAll(/H\.([A-Za-z0-9_]+)/g)].map((m) => m[1]);
+  const broken = [];
+  for (const name of new Set(names)) {
+    if (skip.has(name) || typeof H[name] !== "function") continue;
+    try {
+      await H[name](ctxFor());
+    } catch (e) {
+      // HttpError is the handler doing its job. A ReferenceError or TypeError is not.
+      if (e instanceof ReferenceError || (e instanceof TypeError && !/repo|principal/.test(e.message))) broken.push(`${name}: ${e.message}`);
+    }
+  }
+  assert.deepEqual(broken, [], "these would be a 500 in deployment: " + broken.join("; "));
+});
+
+test("the institution search reads what the ROR registry actually returns", async () => {
+  // A v2 response, in the shape the registry documents.
+  const payload = {
+    items: [
+      {
+        id: "https://ror.org/01a77tt86",
+        names: [
+          { value: "Coventry Univ.", types: ["alias"] },
+          { value: "Coventry University", types: ["ror_display", "label"] },
+        ],
+        locations: [{ geonames_details: { name: "Coventry", country_name: "United Kingdom" } }],
+      },
+      // Everything optional missing: it should be dropped, not crash.
+      { id: "https://ror.org/02nomissing", names: [], locations: [] },
+      { names: [{ value: "No id here", types: ["ror_display"] }] },
+    ],
+  };
+  let asked = "";
+  const http = async (url) => {
+    asked = url;
+    return payload;
+  };
+  const res = await H.rorSearch({ principal: user("u-x"), query: "Coventry University", http });
+  assert.match(asked, /^https:\/\/api\.ror\.org\/v2\/organizations\?query=Coventry%20University$/);
+  assert.deepEqual(res.json.results, [
+    { ror: "01a77tt86", name: "Coventry University", country: "United Kingdom", city: "Coventry" },
+  ]);
+
+  // A registry that is down, slow or answering with nonsense is a 502, never a 500.
+  for (const bad of [async () => { throw new Error("ENOTFOUND"); }, async () => { throw new Error("504 from api.ror.org"); }]) {
+    const r = await run(H.rorSearch, { principal: user("u-x"), query: "x", http: bad });
+    assert.equal(r.status, 502);
+    assert.match(r.json.error, /Couldn't reach the ROR registry/);
+  }
+  // And signing in is still required.
+  assert.equal((await run(H.rorSearch, { principal: null, query: "x", http })).status, 401);
+});
+
 test("the API makes the containers it needs rather than assuming they are there", async () => {
   // A deployment whose template ran before a container was added would otherwise fail on
   // first use, and fail obscurely: a read against a missing container comes back as "no
