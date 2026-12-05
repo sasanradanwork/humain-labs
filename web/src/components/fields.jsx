@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Field } from "../lib/ui.jsx";
 import { harvardAuthors } from "../lib/harvard.js";
 import { COUNTRY_NAMES } from "../lib/lists.js";
-import { Flag, Icon } from "./ui.jsx";
+import { Avatar, Flag, Icon } from "./ui.jsx";
+import { S } from "../lib/store.js";
 
 export function ChoiceField({ label, name, options, required = false, defaultValue = "", hint, placeholder = "Choose from the list" }) {
   return (
@@ -106,5 +107,106 @@ export function AuthorNames({ names, onChange }) {
       </p>
       <p className="small soft">A name with a particle (van, de) is easiest entered surname first: van der Berg, Jan.</p>
     </div>
+  );
+}
+
+/**
+ * Finding a person on the site by typing rather than scrolling.
+ *
+ * A dropdown of everyone registered is fine at a hundred people and useless at a thousand,
+ * and it asks you to recognise a name in a list rather than simply write the one you have
+ * in mind. This matches on name, institution and handle, shows a handful of the closest,
+ * and is reachable from the keyboard: arrows to move, Enter to choose, Escape to drop it.
+ */
+export function PersonSearch({ label, placeholder = "Search by name or @handle", exclude = [], onPick, max = 6 }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [cursor, setCursor] = useState(0);
+  const skip = new Set(exclude);
+  const needle = q.trim().toLowerCase().replace(/^@/, "");
+  const hits = !needle
+    ? []
+    : S.researchers
+        .filter((o) => !skip.has(o.id))
+        .filter((o) =>
+          [o.name, o.institution, o.handle, o.department].some((f) => String(f || "").toLowerCase().includes(needle))
+        )
+        // Someone whose name starts with what was typed is almost always the one meant.
+        .sort((a, b) => {
+          const rank = (o) => (String(o.name || "").toLowerCase().startsWith(needle) ? 0 : 1);
+          return rank(a) - rank(b) || String(a.name).localeCompare(String(b.name));
+        })
+        .slice(0, max);
+
+  const choose = (o) => {
+    if (!o) return;
+    onPick(o);
+    setQ("");
+    setOpen(false);
+    setCursor(0);
+  };
+
+  return (
+    <Field label={label}>
+      <div className="psearch">
+        <input
+          value={q}
+          maxLength="80"
+          placeholder={placeholder}
+          autoComplete="off"
+          role="combobox"
+          aria-expanded={open && hits.length > 0}
+          aria-autocomplete="list"
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOpen(true);
+            setCursor(0);
+          }}
+          onFocus={() => setOpen(true)}
+          // A click on a result would otherwise be lost to the blur that precedes it.
+          onBlur={() => setTimeout(() => setOpen(false), 120)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              setOpen(true);
+              setCursor((c) => (hits.length ? (c + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length : 0));
+            } else if (e.key === "Enter") {
+              // Enter would otherwise submit the whole profile form.
+              e.preventDefault();
+              choose(hits[cursor]);
+            } else if (e.key === "Escape") {
+              setOpen(false);
+            }
+          }}
+        />
+        {open && needle && (
+          <ul className="psearch-list" role="listbox">
+            {hits.map((o, i) => (
+              <li key={o.id}>
+                <button
+                  type="button"
+                  className={i === cursor ? "on" : undefined}
+                  role="option"
+                  aria-selected={i === cursor}
+                  onMouseEnter={() => setCursor(i)}
+                  onClick={() => choose(o)}
+                >
+                  <Avatar name={o.name} size={28} />
+                  <span className="psearch-who">
+                    <strong>{o.name}</strong>
+                    <span className="small soft">
+                      {o.handle ? "@" + o.handle : ""}
+                      {o.handle && o.institution ? " · " : ""}
+                      {o.institution}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+            {!hits.length && <li className="psearch-none">Nobody here matches that. They need a profile before you can add them.</li>}
+          </ul>
+        )}
+      </div>
+    </Field>
   );
 }

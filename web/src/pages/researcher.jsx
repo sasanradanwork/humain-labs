@@ -4,13 +4,15 @@ import { PubFigures } from "../components/charts.jsx";
 import { PhotoField } from "../components/photo.jsx";
 import { Avatar, Icon, LinkedInLink, ScholarLink, Cover, DeadlinePill, VerifiedBadge, UnverifiedBadge, sortByName } from "../components/ui.jsx";
 import { GroupCard, ResearcherCard, Toolbar, groupHref, researcherHref, lookingFor, APP_STAGES } from "../components/cards.jsx";
-import { AUTH, S, appCount, byId, canEditGroup, groupStudies, groupsOf, memberResearchers, role } from "../lib/store.js";
+import { AUTH, S, appCount, byId, canEditGroup, groupStudies, groupsOf, memberResearchers, role, setIntent } from "../lib/store.js";
 import { DAY_MS, fmtDate, FORMATS, gidKey, isOpen, makeHandle, matches, normCountry, OPENING_TYPES, plural, ROLE_SUGGESTIONS, sortName, today, uniq } from "../lib/util.js";
 import { Field, Form, SubmitButton, navigate, replaceRoute, useUI } from "../lib/ui.jsx";
-import { AuthorNames, ChoiceField, CountryField, InstitutionField } from "../components/fields.jsx";
+import { AuthorNames, ChoiceField, CountryField, InstitutionField, PersonSearch } from "../components/fields.jsx";
+import { ChangePassword } from "../components/account.jsx";
 import { HlgBadge } from "../components/hlg.jsx";
 import { Repeater, YearSpan } from "../components/repeater.jsx";
 import { cleanDoi } from "../lib/doi.js";
+import { listsAuthor, wrongAuthorMessage } from "../lib/authors.js";
 import { IdCheckPanel } from "../components/idcheck.jsx";
 import { DISCIPLINES, EVENT_TYPES, FIELDS, POSITIONS } from "../lib/lists.js";
 import { namesFromHarvard } from "../lib/harvard.js";
@@ -1028,7 +1030,16 @@ export function ManageStudy({ route, onEditStudy, onDeleteStudy, onRate }) {
 const BIO_MAX = 300;
 const countWords = (t) => String(t || "").split(/\s+/).filter(Boolean).length;
 
-function DoiAdd({ onAdd, known }) {
+/** "Mehta, R.; Rhea Patel" -> ["Mehta, R.", "Rhea Patel"]. Semicolons, because names hold commas. */
+export const splitNames = (s) =>
+  String(s || "")
+    .split(/[;\n]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+/** Every name a profile publishes under, as the form currently stands. */
+export const akaList = (aka, name) => [String(name || "").trim(), ...splitNames(aka)].filter(Boolean);
+
+function DoiAdd({ onAdd, known, names }) {
   const { backend } = useUI();
   const [doi, setDoi] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1041,6 +1052,12 @@ function DoiAdd({ onAdd, known }) {
     setBusy(true);
     try {
       const row = await backend.lookupDoi(doi);
+      // The same check the server runs, against the name in the form rather than the one
+      // on file: a profile being set up for the first time has nothing on file yet.
+      if ((names || []).length && (row.authorNames || []).length && !listsAuthor(names, row.authorNames)) {
+        setErr(wrongAuthorMessage(names[0], row.authorNames));
+        return;
+      }
       onAdd(row);
       setDoi("");
     } catch (e) {
@@ -1106,14 +1123,29 @@ export function ProfileEditor({ onVerify, onScholar, onRor, onDelete }) {
   const [schedule, setSchedule] = useState(() => (r0?.schedule || []).map((x) => ({ ...x })));
   const [supervising, setSupervising] = useState(() => (r0?.supervising || []).map((x) => ({ ...x })));
   const [sup, setSup] = useState("");
+  // The name as it is being typed, and any others their papers carry: between them they
+  // decide which publications this profile is allowed to claim.
+  const [fullName, setFullName] = useState(
+    r0?.name || AUTH.user?.displayName || (AUTH.user?.name && !/@/.test(AUTH.user.name) ? AUTH.user.name : "")
+  );
+  const [aka, setAka] = useState((r0?.alsoKnownAs || []).join("; "));
   const yr = new Date().getFullYear();
+  // Opening this form is the clearest statement there is that the account is heading for a
+  // researcher profile, so the menu switches sides from here rather than once it is saved.
+  useEffect(() => {
+    if (AUTH.user && !AUTH.researcher) setIntent("researcher");
+  }, []);
   if (!AUTH.user)
     return (
       <div className="wrap">
         <SignInPrompt title="Your researcher profile" text="Sign in to create or edit your researcher profile." />
       </div>
     );
-  const p = AUTH.researcher || { name: AUTH.user.name && !/@/.test(AUTH.user.name) ? AUTH.user.name : "", email: AUTH.user.email || "" };
+  const p = AUTH.researcher || {
+    // The name they gave when they registered, not the address they signed in with.
+    name: AUTH.user.displayName || (AUTH.user.name && !/@/.test(AUTH.user.name) ? AUTH.user.name : ""),
+    email: AUTH.user.email || "",
+  };
   const isNew = !AUTH.researcher;
   return (
     <div className="wrap">
@@ -1129,6 +1161,7 @@ export function ProfileEditor({ onVerify, onScholar, onRor, onDelete }) {
           onSubmit={async (d) => {
             await backend.saveProfile({
               name: d.name,
+              alsoKnownAs: splitNames(aka),
               handle: d.handle.replace(/^@/, ""),
               position: d.position,
               institution: inst.name,
@@ -1180,10 +1213,13 @@ export function ProfileEditor({ onVerify, onScholar, onRor, onDelete }) {
                     name="name"
                     required
                     maxLength="120"
-                    defaultValue={p.name || ""}
+                    value={fullName}
                     autoComplete="name"
                     placeholder="Dr. Jane Doe"
-                    onChange={(e) => handleAuto && setHandle(makeHandle(e.target.value))}
+                    onChange={(e) => {
+                      setFullName(e.target.value);
+                      if (handleAuto) setHandle(makeHandle(e.target.value));
+                    }}
                   />
                 </Field>
                 <Field
@@ -1362,10 +1398,21 @@ export function ProfileEditor({ onVerify, onScholar, onRor, onDelete }) {
           <div className="fsec">
             <h2>Publications</h2>
             <p className="hint">
-              Added by DOI only. The record comes from Crossref, so the authors are the paper's own — that is what keeps the
-              leaderboard honest, since first authorship is worth points.
+              Added by DOI only, and only your own work: the record comes from Crossref, and the paper has to list you among its
+              authors. That is what keeps the leaderboard honest, since first authorship is worth points.
             </p>
-            <DoiAdd onAdd={(row) => setPubs([row, ...pubs])} known={pubs.map((x) => x.doi).filter(Boolean)} />
+            <Field
+              label="Other names you publish under"
+              hint={<div className="counter" style={{ textAlign: "left" }}>Separate them with commas. Leave blank unless your papers carry a different name.</div>}
+            >
+              <input
+                value={aka}
+                maxLength="200"
+                placeholder="Mehta, R. P.; Rhea Patel"
+                onChange={(e) => setAka(e.target.value)}
+              />
+            </Field>
+            <DoiAdd onAdd={(row) => setPubs([row, ...pubs])} known={pubs.map((x) => x.doi).filter(Boolean)} names={akaList(aka, fullName)} />
             {pubs.length ? (
               <ol className="pub-rows">
                 {pubs.map((x, i) => (
@@ -1510,18 +1557,28 @@ export function ProfileEditor({ onVerify, onScholar, onRor, onDelete }) {
           <div className="fsec">
             <h2>Supervision</h2>
             <p className="hint">
-              Researchers you supervise. They need a HumAIn Labs profile first; their page will show you as their supervisor.
+              Researchers you supervise. Adding someone asks them first: it appears on their notifications, and shows on both
+              pages once they agree. They need a HumAIn Labs profile before you can ask.
             </p>
             <div className="stack">
               {supervising.map((x, i) => {
                 const who = byId("researchers", x.researcherId);
                 if (!who) return null;
+                const state = x.status || "accepted";
                 return (
                   <div className="mrow" key={x.researcherId}>
                     <Avatar name={who.name} size={32} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <strong>{who.name}</strong>
-                      <div className="small soft">{who.institution}</div>
+                      <div className="small soft">
+                        {who.institution}
+                        {state !== "accepted" && (
+                          <>
+                            {" · "}
+                            <span className={"sup-state " + state}>{state === "pending" ? "Waiting for them to agree" : "They declined"}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
                     <input
                       aria-label={`What ${who.name} is to you`}
@@ -1537,26 +1594,12 @@ export function ProfileEditor({ onVerify, onScholar, onRor, onDelete }) {
                 );
               })}
               {!supervising.length && <p className="rep-empty">Nobody added yet.</p>}
-              <Field label="Add a researcher">
-                <select
-                  value=""
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    if (id && !supervising.some((y) => y.researcherId === id)) setSupervising([...supervising, { researcherId: id, role: "PhD student" }]);
-                    setSup("");
-                  }}
-                >
-                  <option value="">Choose a registered researcher</option>
-                  {S.researchers
-                    .filter((o) => o.id !== r0?.id && !supervising.some((y) => y.researcherId === o.id))
-                    .sort(sortByName)
-                    .map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.name} — {o.institution}
-                      </option>
-                    ))}
-                </select>
-              </Field>
+              <PersonSearch
+                label="Add a researcher"
+                placeholder="Search by name, institution or @handle"
+                exclude={[r0?.id, ...supervising.map((y) => y.researcherId)].filter(Boolean)}
+                onPick={(o) => setSupervising([...supervising, { researcherId: o.id, role: "PhD student", status: "pending" }])}
+              />
             </div>
           </div>
 
@@ -1620,6 +1663,8 @@ export function ProfileEditor({ onVerify, onScholar, onRor, onDelete }) {
             </a>
           </div>
         </Form>
+        {/* Outside the form above, which is the profile; this one is the account. */}
+        {!isNew && <ChangePassword />}
       </div>
     </div>
   );

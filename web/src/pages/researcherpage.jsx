@@ -7,6 +7,7 @@ import { CardPattern } from "../components/guilloche.jsx";
 import { InterestGraph } from "../components/interests.jsx";
 import { CareerSpans, PercentileTicks, PointsCurves, PointsMix, PubFigures, ordinal } from "../components/charts.jsx";
 import { AUTH, S, byId, groupsOf, role } from "../lib/store.js";
+import { supervisionAgreed } from "../lib/backends.js";
 import { DISCIPLINES, PUB_KINDS } from "../lib/lists.js";
 import { fmtDate, gidKey, isOpen, plural, pubKind } from "../lib/util.js";
 import { usePhoto } from "../lib/photos.js";
@@ -773,9 +774,16 @@ export function ResearcherPage({ id, own: ownPage = false, onVerify, onScholar }
   const pubs = [...(r.publications || [])].sort((a, b) => b.year - a.year);
   const gs = groupsOf(r.id);
   const theirStudies = S.studies.filter((s) => s.researcherId === r.id);
-  const supervising = (r.supervising || []).map((s) => ({ ...s, r: byId("researchers", s.researcherId) })).filter((s) => s.r);
+  // Only supervision both people agree on. A request waiting for an answer is not a fact
+  // about either of them yet, so it shows on neither page.
+  const supervising = (r.supervising || [])
+    .filter(supervisionAgreed)
+    .map((s) => ({ ...s, r: byId("researchers", s.researcherId) }))
+    .filter((s) => s.r);
   // The other side of the same relationship: who lists this person as their student.
-  const supervisors = S.researchers.filter((o) => (o.supervising || []).some((s) => s.researcherId === r.id));
+  const supervisors = S.researchers.filter((o) =>
+    (o.supervising || []).some((s) => s.researcherId === r.id && supervisionAgreed(s))
+  );
   const highlights = [...(r.highlights || [])].sort((a, b) => (b.year || 0) - (a.year || 0));
   const academic = r.academicRoles || [];
   const research = r.researchRoles || [];

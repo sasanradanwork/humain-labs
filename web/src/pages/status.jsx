@@ -26,6 +26,25 @@ const PARTS = [
     probe: () => fetch("/api/health", { cache: "no-store" }).then((r) => (r.ok ? true : r.status === 404 ? "absent" : false)),
   },
   {
+    key: "email",
+    name: "Email",
+    note: "Verification codes and password reset codes.",
+    // The API says whether a sender is configured. Nothing is sent to find out: a probe
+    // that posted a real code would send mail to somebody every time this page loaded.
+    probe: () =>
+      fetch("/api/health", { cache: "no-store" }).then((r) => {
+        if (!r.ok) return r.status === 404 ? "absent" : false;
+        return r.json().then((d) => {
+          const f = d.features;
+          if (!f) return "absent";
+          if (f.email) return true;
+          // A local preview hands codes back on the page instead of sending them. That is
+          // an arrangement, not an outage; a deployment that can do neither is down.
+          return f.codesShown ? "absent" : false;
+        });
+      }),
+  },
+  {
     key: "database",
     name: "Database",
     note: "Where studies, profiles and applications are kept.",
@@ -103,8 +122,10 @@ function UptimeBar({ byDay, live }) {
 }
 
 function Part({ part, ok, byDay, loading }) {
-  const state = ok == null ? (loading ? "checking" : "unknown") : ok ? "up" : "down";
-  const pill = { checking: "Checking…", unknown: "Not checked", up: "Operational", down: "Not responding" }[state];
+  // "absent" is a third answer, between working and broken: this build simply doesn't have
+  // the thing. Reading that as Operational would be a claim nobody checked.
+  const state = ok == null ? (loading ? "checking" : "unknown") : ok === "absent" ? "none" : ok ? "up" : "down";
+  const pill = { checking: "Checking…", unknown: "Not checked", none: "Not set up here", up: "Operational", down: "Not responding" }[state];
   // Only recorded days count, so an empty record reads "no data" rather than 100%.
   let passed = 0;
   let total = 0;

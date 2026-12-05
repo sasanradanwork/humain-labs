@@ -14,6 +14,7 @@ import { SITE } from "./lib/site.js";
 import { Privacy, Terms } from "./pages/legal.jsx";
 import { Status } from "./pages/status.jsx";
 import { CookieButton } from "./components/cookies.jsx";
+import { Notifications } from "./components/notifications.jsx";
 import { ParticipantProfile } from "./pages/participant.jsx";
 import { IdGate } from "./components/idcheck.jsx";
 
@@ -383,12 +384,19 @@ export default function App() {
               </div>
             </nav>
             <div className="who" id="who">
+              <Notifications />
               {AUTH.user ? (
                 <>
-                  <span className="who-name desk" title={`Signed in as ${AUTH.researcher?.name || AUTH.user.name}${accountTag() ? ` (${accountTag().toLowerCase()} account)` : ""}`}>
+                  {/* The way to your own account: the profile or details page for the
+                      side you are on, which is where the password lives too. */}
+                  <a
+                    className="who-name desk"
+                    href={AUTH.researcher ? "#/profile" : AUTH.participant ? "#/participant" : "#/auth"}
+                    title={`Signed in as ${AUTH.researcher?.name || AUTH.user.name}${accountTag() ? ` (${accountTag().toLowerCase()} account)` : ""}. Open your account.`}
+                  >
                     <Avatar name={AUTH.researcher?.name || AUTH.user.name || "you"} size={30} src={myPhoto} />
                     {accountTag() && <span className="role-tag">{accountTag()}</span>}
-                  </span>
+                  </a>
                   <button className="btn desk" onClick={() => backend.signOut()}>
                     Sign out
                   </button>

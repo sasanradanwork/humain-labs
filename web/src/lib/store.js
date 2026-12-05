@@ -4,7 +4,8 @@ import { useSyncExternalStore } from "react";
 import { normCountry } from "./util.js";
 
 // appsVersion moves whenever applications change, so the applicants table reloads.
-export const S = { researchers: [], ranked: [], baseline: null, participants: [], groups: [], studies: [], applications: [], photos: [], myApps: [], appsVersion: 0, stats: { total: 0, byCountry: {}, byStudy: {} } };
+// notifications are things waiting on an answer from the person signed in.
+export const S = { researchers: [], ranked: [], baseline: null, participants: [], groups: [], studies: [], applications: [], photos: [], accounts: [], myApps: [], notifications: [], appsVersion: 0, stats: { total: 0, byCountry: {}, byStudy: {} } };
 export const AUTH = { user: null, researcher: null, participant: null, stats: null };
 
 // A participant's own record, worked out from their applications. Mirrors participantStats on the server:
@@ -21,7 +22,8 @@ export function participantStats(apps) {
     rating: { count: rated.length, average: rated.length ? Math.round((sum / rated.length) * 10) / 10 : null },
   };
 }
-export const COLS = ["researchers", "participants", "studies", "groups", "applications", "photos"];
+// accounts hold the email address and password hash someone registered with.
+export const COLS = ["researchers", "participants", "studies", "groups", "applications", "photos", "accounts"];
 
 let version = 0;
 const listeners = new Set();
@@ -57,9 +59,66 @@ export function computeStats() {
   };
 }
 
+/**
+ * What is waiting for the researcher signed in to answer. Worked out from the records
+ * rather than kept as a list of its own, so a notification can't outlive what it is
+ * about: a supervisor who drops the entry takes the request with them. The API works the
+ * same out on the server; this is the demo build's copy.
+ */
+export function pendingForMe() {
+  const me = AUTH.researcher;
+  if (!me) return [];
+  return S.researchers
+    .filter((r) => r.id !== me.id && (r.supervising || []).some((x) => x.researcherId === me.id && x.status === "pending"))
+    .map((r) => {
+      const x = (r.supervising || []).find((y) => y.researcherId === me.id);
+      return {
+        kind: "supervision",
+        id: `supervision:${r.id}`,
+        from: { id: r.id, name: r.name, institution: r.institution, handle: r.handle, publicId: r.publicId, visibility: r.visibility },
+        role: x.role || "PhD student",
+        at: x.askedAt || "",
+      };
+    })
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+
 /* ---------- derived reads, used all over the pages ---------- */
 export const byId = (col, id) => S[col].find((x) => x.id === id);
-export const role = () => (AUTH.researcher ? "researcher" : AUTH.user ? "participant" : "guest");
+/**
+ * Which side of the site someone is on.
+ *
+ * An account on its way to a researcher profile counts as a researcher before the profile
+ * exists. Without that, the minutes between signing up and saving the profile are spent
+ * looking at a participant's menu — "My applications" and "Your details" — which belong to
+ * the other side of the site entirely. The intent is set when someone asks to register as a
+ * researcher or opens the profile form, and is cleared when they sign out.
+ */
+export const INTENT_KEY = "humain.intent";
+export const readIntent = () => {
+  try {
+    return sessionStorage.getItem(INTENT_KEY) || "";
+  } catch (e) {
+    return "";
+  }
+};
+export function setIntent(v) {
+  try {
+    if (v) sessionStorage.setItem(INTENT_KEY, v);
+    else sessionStorage.removeItem(INTENT_KEY);
+  } catch (e) {}
+  notify();
+}
+export const role = () =>
+  AUTH.researcher
+    ? "researcher"
+    : !AUTH.user
+    ? "guest"
+    : // Someone who already takes part keeps their own menu until the profile exists: they
+      // still have applications and details to reach, whatever they are registering for.
+      readIntent() === "researcher" && !AUTH.participant
+    ? "researcher"
+    : "participant";
 export const studyVerified = (s) => (S.researchers.length ? byId("researchers", s.researcherId)?.verified : s.researcherVerified) || null;
 export const studyGroupName = (s) => (s.groupId && (byId("groups", s.groupId)?.name || s.groupName)) || "";
 export const groupStudies = (g) => S.studies.filter((s) => s.groupId === g.id);

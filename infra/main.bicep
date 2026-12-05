@@ -33,6 +33,7 @@ var containers = [
   { name: 'votes', partitionKey: '/id' }
   { name: 'standings', partitionKey: '/id' }
   { name: 'photos', partitionKey: '/id' }
+  { name: 'accounts', partitionKey: '/id' }
 ]
 
 resource cosmos 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
@@ -109,6 +110,10 @@ resource siteSettings 'Microsoft.Web/staticSites/config@2023-01-01' = {
     COSMOS_DATABASE: databaseName
     ACS_CONNECTION_STRING: communication.listKeys().primaryConnectionString
     EMAIL_SENDER: 'DoNotReply@${emailDomain.properties.mailFromSenderDomain}'
+    // Signs the session cookie for email-and-password sign-in. Derived from the deployment
+    // so it is stable across redeployments of the same resource group — change the resource
+    // group or this string and every session signed with the old one simply stops working.
+    AUTH_SECRET: '${uniqueString(resourceGroup().id, 'humain-auth')}${uniqueString(cosmos.id, 'humain-session')}'
   }
 }
 

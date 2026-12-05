@@ -12,6 +12,8 @@ const { FIELDS, POSITIONS, COUNTRY_NAMES, DISCIPLINES, EVENT_TYPES } = require("
 // A short bio is a paragraph or two, not a CV.
 const BIO_WORDS = 300;
 const { harvardAuthors } = require("./harvard");
+const { writingNames, listsAuthor, wrongAuthorMessage } = require("./authors");
+const A = require("./accounts");
 const { HttpError, bad } = V;
 
 const newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 16);
@@ -75,8 +77,13 @@ function participantStats(apps) {
 // What other researchers may see. Sign-in ids and pending verification codes never leave the
 // server, and nor does who endorsed whom: endorsements leave as counts per year, so a
 // researcher can see their standing without seeing which colleagues voted for them.
-const publicResearcher = ({ userId, verification, idCheck, endorsements, ...r }) => ({
+// A former name is the author's own business, so the other names someone publishes under
+// stay on their own copy of the profile and never travel with the public one.
+const publicResearcher = ({ userId, verification, idCheck, endorsements, alsoKnownAs, ...r }) => ({
   ...r,
+  // A request nobody has answered is not a fact about either person yet, so it stays off
+  // every copy of the profile but the supervisor's own.
+  ...(r.supervising ? { supervising: r.supervising.filter(supervisionAgreed) } : {}),
   endorsed: Object.fromEntries(Object.entries(endorsements || {}).map(([y, v]) => [y, Object.keys(v || {}).length])),
 });
 // The same, plus the years the person asking has already endorsed them for, so their own
@@ -173,6 +180,7 @@ async function network({ repo, principal, now = Date.now() }) {
   const openStudies = allStudies.filter((s) => rIds.get(s.researcherId)?.verified && isOpen(s)).length;
   return ok({
     researchers: researchers.map((r) => researcherFor(r, me.id)), groups, myStudies,
+    notifications: await pendingSupervision(repo, me),
     baseline: await monthlyBaseline(repo, researchers.filter((r) => r.verified), now),
     stats: {
       total: applications.length, byCountry, byStudy,
@@ -188,12 +196,180 @@ async function me({ repo, principal }) {
   const r = await myResearcher(repo, principal);
   const p = r ? null : await myParticipant(repo, principal);
   const stats = p ? participantStats(await repo.where("applications", "userId", principal.userId)) : null;
+  // Someone who registered with an email address gave their name at the same time, and
+  // the profile form should start from it rather than from their email address.
+  const account = principal.provider === "password" ? await repo.get("accounts", String(principal.userId).replace(/^pw:/, "")) : null;
   return ok({
-    user: { name: principal.details, provider: principal.provider },
-    researcher: r ? publicResearcher(r) : null,
+    user: { name: principal.details, provider: principal.provider, displayName: (account && account.name) || "" },
+    // Their own copy keeps the other names, because the profile form has to show them.
+    researcher: r ? { ...publicResearcher(r), alsoKnownAs: r.alsoKnownAs || [], supervising: r.supervising || [] } : null,
     participant: p ? publicParticipant(p) : null,
     stats,
   });
+}
+
+
+/**
+ * What this deployment can actually do, for the status page and for the forms that depend
+ * on it. Booleans only: whether a thing is configured, never the configuration itself.
+ *
+ * A form that asks for an email address and then answers 503 has wasted the person's time
+ * and told them nothing they can act on. Knowing in advance lets the page say so up front
+ * and point somewhere useful instead.
+ */
+function features({ mailer }) {
+  return { passwords: !!A.secret(), email: !!mailer, codesShown: process.env.DEV_SHOW_CODES === "1" };
+}
+
+async function health({ mailer }) {
+  return ok({ ok: true, backend: "azure", features: features({ mailer }) });
+}
+
+/* ---------- signing in with an email address and a password ----------
+ * Microsoft and GitHub stay as the quicker way in for people who have those accounts.
+ * This is the way in for everyone else, which matters most for participants: taking part
+ * in a study should not ask someone to hold a developer account first.
+ *
+ * The email address is only an identifier here. It is confirmed separately, by the checks
+ * that already exist — the institution address a researcher verifies, and the address a
+ * participant confirms before applying — so registering does not by itself vouch for it.
+ */
+const MIN_PASSWORD = 10;
+// Said to people, not to operators. Neither names a setting, because neither is something
+// the person reading it can change; both say what to do instead.
+const NO_PASSWORDS = "Signing in with a password isn't available right now. Use Microsoft or GitHub, or get in touch and we'll help.";
+const NO_EMAIL = "We can't send email at the moment, so we can't send you a code. Get in touch and we'll sort your account out by hand.";
+const accountKey = (email) => "acct:" + crypto.createHash("sha256").update(String(email).toLowerCase()).digest("hex").slice(0, 32);
+
+/** The same answer whether the address is unknown or the password is wrong. */
+const WRONG = "That email address and password don't match an account.";
+
+function passwordRules(v) {
+  const p = String(v == null ? "" : v);
+  if (p.length < MIN_PASSWORD) throw bad(`Your password needs at least ${MIN_PASSWORD} characters. A short phrase you'll remember works well.`);
+  if (p.length > 200) throw bad("That password is too long.");
+  // Length does the work; this only catches the handful of passwords everyone tries.
+  if (/^(password|12345|qwerty|letmein|humain)/i.test(p)) throw bad("That password is too easy to guess. Try a phrase of a few words instead.");
+  return p;
+}
+
+async function registerAccount({ repo, body, now = Date.now() }) {
+  if (!A.secret()) throw new HttpError(503, NO_PASSWORDS);
+  const b = body || {};
+  const email = V.email(b.email, "Email", { required: true }).toLowerCase();
+  const password = passwordRules(b.password);
+  const name = V.str(b.name, "Full name", { required: true, max: 120 });
+  const id = accountKey(email);
+  if (await repo.get("accounts", id)) throw bad("There's already an account with that email address. Sign in instead, or use a different address.");
+  const doc = { id, email, name, password: A.hashPassword(password), createdAt: today(now) };
+  await repo.upsert("accounts", doc);
+  return { status: 201, json: { user: { name: email, provider: "password" } }, cookie: A.sessionCookie(A.signSession({ id, email, sessions: 0 }, now)) };
+}
+
+async function signInAccount({ repo, body, now = Date.now() }) {
+  if (!A.secret()) throw new HttpError(503, NO_PASSWORDS);
+  const b = body || {};
+  const email = V.email(b.email, "Email", { required: true }).toLowerCase();
+  const doc = await repo.get("accounts", accountKey(email));
+  // Hash anyway when there is no account, so a missing address and a wrong password take
+  // the same time to answer and the form cannot be used to find out who has registered.
+  const okPassword = doc ? A.passwordMatches(String(b.password || ""), doc.password) : A.passwordMatches(String(b.password || ""), A.hashPassword("no account here"));
+  if (!doc || !okPassword) throw new HttpError(401, WRONG);
+  return { status: 200, json: { user: { name: doc.email, provider: "password" } }, cookie: A.sessionCookie(A.signSession({ id: doc.id, email: doc.email, sessions: doc.sessions || 0 }, now)) };
+}
+
+async function signOutAccount() {
+  return { status: 200, json: { ok: true }, cookie: A.sessionCookie("") };
+}
+
+/** Changing a password, for someone already signed in with one. */
+async function changePassword({ repo, principal, body, now = Date.now() }) {
+  needUser(principal);
+  if (principal.provider !== "password") throw bad("This account signs in with " + (principal.provider || "another provider") + ", so there's no password here to change.");
+  const doc = await repo.get("accounts", String(principal.userId).replace(/^pw:/, ""));
+  if (!doc) throw new HttpError(404, "That account no longer exists.");
+  if (!A.passwordMatches(String((body || {}).current || ""), doc.password)) throw new HttpError(401, "That isn't your current password.");
+  const next = passwordRules((body || {}).password);
+  const sessions = (doc.sessions || 0) + 1;
+  await repo.upsert("accounts", { ...doc, password: A.hashPassword(next), sessions, updatedAt: today(now) });
+  // Raising the generation signs every other device out; this one gets a fresh cookie.
+  return { status: 200, json: { ok: true }, cookie: A.sessionCookie(A.signSession({ id: doc.id, email: doc.email, sessions }, now)) };
+}
+
+
+/* ---------- resetting a forgotten password ----------
+ * The same shape as the institution-email check above: a six-digit code, held as a salted
+ * hash with a short life, a limit on guesses and a wait between sends.
+ *
+ * Asking for a code says nothing about whether the address has an account. Someone who
+ * types an address that isn't registered gets the same answer as someone who types one
+ * that is, because the reply to "is this person a member of this site" should not be free
+ * to anyone who can guess an email address.
+ */
+const RESET_TTL_MS = 30 * 60 * 1000;
+
+async function resetStart({ repo, body, mailer, now = Date.now() }) {
+  if (!A.secret()) throw new HttpError(503, NO_PASSWORDS);
+  const email = V.email(body && body.email, "Email", { required: true }).toLowerCase();
+  const doc = await repo.get("accounts", accountKey(email));
+  const same = { sent: true, email };
+
+  if (!doc) return ok(same); // no account: the same answer, and nothing sent
+  const held = doc.reset;
+  if (held && held.sentAt && now - held.sentAt < RESEND_MS)
+    throw new HttpError(429, "A code was sent less than a minute ago. Check your inbox, or try again shortly.");
+
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+  const salt = crypto.randomBytes(8).toString("hex");
+  await repo.upsert("accounts", {
+    ...doc,
+    reset: { salt, codeHash: hashCode(code, salt), sentAt: now, expiresAt: now + RESET_TTL_MS, attempts: 0 },
+  });
+  if (mailer) {
+    await mailer.send({
+      to: doc.email,
+      subject: "Reset your HumAIn Labs password",
+      text:
+        `Your HumAIn Labs password reset code is ${code}. It expires in 30 minutes.\n\n` +
+        "Enter it on the page you started from, along with the new password you want.\n\n" +
+        "If you didn't ask to reset your password, you can ignore this email \u2014 nothing has changed, and your current password still works.",
+    });
+    return ok(same);
+  }
+  // No email service configured (local development only): hand the code back so the flow
+  // can be tested end to end.
+  if (process.env.DEV_SHOW_CODES === "1") return ok({ ...same, sent: false, devCode: code });
+  throw new HttpError(503, NO_EMAIL);
+}
+
+async function resetConfirm({ repo, body, now = Date.now() }) {
+  if (!A.secret()) throw new HttpError(503, NO_PASSWORDS);
+  const b = body || {};
+  const email = V.email(b.email, "Email", { required: true }).toLowerCase();
+  const code = V.str(b.code, "Code", { required: true, max: 10 }).replace(/\s/g, "");
+  const password = passwordRules(b.password);
+  const doc = await repo.get("accounts", accountKey(email));
+  const held = doc && doc.reset;
+  // One answer for every way of being wrong about the address or the code, so this can't
+  // be used to find out who has registered either.
+  const WRONG_CODE = "That code isn't right, or it has expired. Ask for a new one.";
+  if (!held || now > held.expiresAt) throw bad(WRONG_CODE);
+  if (held.attempts >= MAX_ATTEMPTS) throw new HttpError(429, "Too many wrong codes. Ask for a new one.");
+  if (hashCode(code, held.salt) !== held.codeHash) {
+    await repo.upsert("accounts", { ...doc, reset: { ...held, attempts: held.attempts + 1 } });
+    throw bad(`${WRONG_CODE} ${MAX_ATTEMPTS - held.attempts - 1} tries left.`);
+  }
+
+  // The code is spent the moment it works, and the generation goes up, which signs out
+  // anyone still holding a session on the old password.
+  const { reset, ...rest } = doc;
+  const sessions = (doc.sessions || 0) + 1;
+  await repo.upsert("accounts", { ...rest, password: A.hashPassword(password), sessions, updatedAt: today(now) });
+  return {
+    status: 200,
+    json: { user: { name: doc.email, provider: "password" } },
+    cookie: A.sessionCookie(A.signSession({ id: doc.id, email: doc.email, sessions }, now)),
+  };
 }
 
 /* ---------- researcher profile ---------- */
@@ -294,8 +470,18 @@ function profileDetail(b) {
 /**
  * Who this researcher supervises. Stored as ids so the entries stay correct when
  * someone changes their name, and checked here so a profile can't list a stranger.
+ *
+ * Supervision is a claim about somebody else, and it shows on their page as much as on
+ * yours, so adding someone asks them rather than tells them. A new entry is saved pending
+ * and appears on their notifications; only once they accept does it show on either page.
+ * They can decline, and a declined entry is not quietly asked again on the next save.
  */
-async function supervisionList(repo, b, selfId) {
+const SUPERVISION_STATES = ["pending", "accepted", "declined"];
+/** Entries saved before supervision needed answering are taken as already agreed. */
+const supervisionAgreed = (s) => !s.status || s.status === "accepted";
+
+async function supervisionList(repo, b, selfId, existing = []) {
+  const before = new Map((existing || []).map((s) => [s.researcherId, s]));
   const out = [], seen = new Set();
   for (const raw of V.list(b && b.supervising, "Supervising", 60)) {
     const s = raw || {};
@@ -303,9 +489,60 @@ async function supervisionList(repo, b, selfId) {
     if (seen.has(id) || id === selfId) continue;
     if (!(await repo.get("researchers", id))) throw bad("Everyone you supervise must be a registered researcher. Add them with @ and their name.");
     seen.add(id);
-    out.push({ researcherId: id, role: V.str(s.role, "Supervision role", { max: 80 }) || "PhD student" });
+    const had = before.get(id);
+    out.push({
+      researcherId: id,
+      role: V.str(s.role, "Supervision role", { max: 80 }) || "PhD student",
+      // The answer is theirs to give, so it is carried over rather than read from the
+      // form: re-saving a profile can't turn a request into an agreement.
+      status: had ? (SUPERVISION_STATES.includes(had.status) ? had.status : "accepted") : "pending",
+      askedAt: had ? had.askedAt || had.at || today() : today(),
+      ...(had && had.answeredAt ? { answeredAt: had.answeredAt } : {}),
+    });
   }
   return out;
+}
+
+/**
+ * The supervised researcher's answer. They are the only person who can give it, and only
+ * about an entry that names them.
+ */
+async function respondSupervision({ repo, principal, params, body }) {
+  const me = await needResearcher(repo, principal);
+  const action = V.oneOf(body && body.action, "Answer", ["accept", "decline"], "");
+  if (!action) throw bad("Say whether you accept or decline.");
+  const supervisor = await repo.get("researchers", V.str(params && params.id, "Researcher", { required: true, max: 64 }));
+  if (!supervisor) throw new HttpError(404, "That researcher no longer has a profile.");
+  const list = supervisor.supervising || [];
+  const row = list.find((s) => s.researcherId === me.id);
+  if (!row) throw new HttpError(404, "That request is no longer there — they may have withdrawn it.");
+  const next = list.map((s) =>
+    s.researcherId === me.id ? { ...s, status: action === "accept" ? "accepted" : "declined", answeredAt: today() } : s
+  );
+  await repo.upsert("researchers", { ...supervisor, supervising: next, updatedAt: today() });
+  return ok({ status: action === "accept" ? "accepted" : "declined" });
+}
+
+/**
+ * What is waiting for this researcher to answer. Worked out from the records themselves
+ * rather than kept as its own list, so a notification can't outlive what it is about: a
+ * supervisor who deletes their profile or drops the entry takes the request with them.
+ */
+async function pendingSupervision(repo, me) {
+  const researchers = await repo.all("researchers");
+  return researchers
+    .filter((r) => r.id !== me.id && (r.supervising || []).some((s) => s.researcherId === me.id && s.status === "pending"))
+    .map((r) => {
+      const s = (r.supervising || []).find((x) => x.researcherId === me.id);
+      return {
+        kind: "supervision",
+        id: `supervision:${r.id}`,
+        from: { id: r.id, name: r.name, institution: r.institution, handle: r.handle, publicId: r.publicId, visibility: r.visibility },
+        role: s.role || "PhD student",
+        at: s.askedAt || "",
+      };
+    })
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 
 /**
@@ -332,11 +569,30 @@ async function resolvePublications(dois, existing, crossref) {
  * being an open Crossref proxy: asking for a saved profile would stop anyone adding
  * publications while first filling the form in.
  */
+/**
+ * A DOI turned into a publication row — but only if the paper is the caller's own.
+ *
+ * A publication list is a claim about who did the work, and a lookup fills one in from a
+ * single line of typing. Without this check the easiest thing to put on your profile is
+ * somebody else's paper. The name on the profile, and any other name they have said they
+ * publish under, is matched against the author list the registry returns.
+ *
+ * The check runs here rather than only in the form, so it holds however the request is
+ * made. Someone who has not set a profile up yet has no name to match, so they are asked
+ * for one first.
+ */
 async function resolveDoi({ repo, principal, query, crossref = lookupDoi }) {
   needUser(principal);
   const doi = V.doi(query, "DOI");
   if (!doi) throw bad("Give a DOI, like 10.1038/s41586-020-2649-2.");
-  return ok(await crossref(doi));
+  const me = await myResearcher(repo, principal);
+  const row = await crossref(doi);
+  if (me) {
+    const names = writingNames(me);
+    if (names.length && (row.authorNames || []).length && !listsAuthor(names, row.authorNames))
+      throw bad(wrongAuthorMessage(me.name, row.authorNames));
+  }
+  return ok(row);
 }
 
 async function putProfile({ repo, principal, body, screen, crossref = lookupDoi }) {
@@ -345,6 +601,12 @@ async function putProfile({ repo, principal, body, screen, crossref = lookupDoi 
   const b = body || {};
   const p = {
     name: V.str(b.name, "Name", { required: true, max: 120 }),
+    // Names they published under before a change of name, or under another spelling.
+    // A paper added by DOI has to list one of these, so this is what stops someone who
+    // has published as two people from being locked out of half their own work.
+    alsoKnownAs: V.list(b.alsoKnownAs, "Other names you publish under", 6)
+      .map((x) => V.str(x, "Other name", { max: 120 }))
+      .filter(Boolean),
     handle: V.handle(b.handle),
     position: V.choice(b.position, "Position", POSITIONS, { required: true }),
     institution: V.str(b.institution, "Institution", { required: true, max: 160 }),
@@ -371,7 +633,7 @@ async function putProfile({ repo, principal, body, screen, crossref = lookupDoi 
   const review = await screenFields({ Bio: p.bio }, { screen });
   const sameHandle = await repo.where("researchers", "handle", p.handle);
   if (sameHandle.some((r) => !existing || r.id !== existing.id)) throw new HttpError(409, `@${p.handle} is already taken. Choose another handle.`);
-  p.supervising = await supervisionList(repo, b, existing?.id);
+  p.supervising = await supervisionList(repo, b, existing?.id, existing?.supervising);
   p.publications = await resolvePublications(p.publications, existing, crossref);
   // Every researcher gets a permanent HLR identifier, issued once and kept for good.
   let publicId = existing?.publicId;
@@ -389,7 +651,7 @@ async function putProfile({ repo, principal, body, screen, crossref = lookupDoi 
       await repo.upsert("studies", { ...s, researcherName: doc.name, researcherEmail: doc.email, institution: doc.institution });
     }
   }
-  return ok(publicResearcher(doc), existing ? 200 : 201);
+  return ok({ ...publicResearcher(doc), alsoKnownAs: doc.alsoKnownAs || [], supervising: doc.supervising || [] }, existing ? 200 : 201);
 }
 
 /* ---------- groups ---------- */
@@ -776,7 +1038,7 @@ async function verifyStart({ repo, principal, body, mailer, now = Date.now() }) 
   }
   // No email service configured (local development only): hand the code back so the flow can be tested.
   if (process.env.DEV_SHOW_CODES === "1") return ok({ sent: false, email, devCode: code });
-  throw new HttpError(503, "Email isn't set up on this server yet, so verification codes can't be sent.");
+  throw new HttpError(503, "We can't send email at the moment, so we can't send you a code. Try again later, or get in touch.");
 }
 
 async function verifyConfirm({ repo, principal, body, now = Date.now() }) {
@@ -1205,7 +1467,7 @@ async function statusData({ repo, now = Date.now() }) {
 // Signed-in people say which planned work they want first. A vote belongs to the account that
 // cast it, so it counts once and can be changed later. Anyone can read the counts; only a
 // signed-in person can add to them, which keeps the numbers worth reading.
-const VOTE_IDS = ["payments", "sign-in", "messaging"];
+const VOTE_IDS = ["payments", "sessions", "messaging"];
 const voterKey = (principal) => (principal ? "u:" + principal.userId : null);
 const tally = (doc, voter) => ({
   id: doc.id,
@@ -1311,7 +1573,8 @@ module.exports = {
   idStart, identityEvent,
   publicData, network, me, verifyStart, verifyConfirm, fetchScholar, rorSearch, putProfile, createGroup, updateGroup, deleteGroup,
   createStudy, updateStudy, deleteStudy, studyApplicants, apply, myApplications, canEditGroup,
-  statusData, roadmap, roadmapVote, endorseResearcher, resolveDoi, putParticipant, withdrawApplication, rateApplication, advanceApplication, rejectApplication,
+  health, statusData, roadmap, roadmapVote, endorseResearcher, resolveDoi, respondSupervision,
+  registerAccount, signInAccount, signOutAccount, changePassword, resetStart, resetConfirm, putParticipant, withdrawApplication, rateApplication, advanceApplication, rejectApplication,
   participantEmailStart, participantEmailConfirm, deleteParticipant, deleteResearcherProfile,
   putPhoto, deletePhoto, getPhoto,
 };

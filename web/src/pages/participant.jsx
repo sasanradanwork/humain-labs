@@ -1,6 +1,7 @@
 // Participant details: set up once after registering, then used for every application.
 import { useState } from "react";
 import { ChoiceField, CountryField } from "../components/fields.jsx";
+import { ChangePassword } from "../components/account.jsx";
 import { AUTH } from "../lib/store.js";
 import { plural } from "../lib/util.js";
 import { Field, Form, SubmitButton, navigate, useUI } from "../lib/ui.jsx";
@@ -186,6 +187,8 @@ export function ParticipantProfile({ onDelete }) {
         )}
 
         {p && <IdCheckPanel returnTo="#/participant" />}
+
+        <ChangePassword />
 
         {p && (
           <div className="fsec" style={{ marginTop: 26 }}>

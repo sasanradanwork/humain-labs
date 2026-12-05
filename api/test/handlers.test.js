@@ -362,6 +362,312 @@ test("the web and API copies of the date shifter match, and move the seed to tod
   assert.equal(freshen({ note: "no dates here" }, far).note, "no dates here");
 });
 
+test("registering and signing in with an email address and a password", async () => {
+  process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
+  const A = require("../src/lib/accounts");
+  const repo = fresh();
+
+  const reg = await H.registerAccount({ repo, body: { email: " Amrit@Example.com ", password: "correct horse battery", name: "Amrit Kaur" } });
+  assert.equal(reg.status, 201);
+  assert.match(reg.cookie, /^humain_session=.+; Path=\/; HttpOnly; SameSite=Lax;/);
+  // The password is never stored, and never comes back.
+  const stored = await repo.get("accounts", (await repo.all("accounts"))[0].id);
+  assert.ok(stored.password.startsWith("scrypt$"));
+  assert.ok(!stored.password.includes("correct horse battery"));
+  assert.equal(stored.email, "amrit@example.com");
+  assert.equal(JSON.stringify(reg.json).includes("correct horse"), false);
+  assert.equal(JSON.stringify(reg.json).includes(stored.password), false);
+
+  // The cookie signs the caller in, and the rest of the API treats them like anyone else.
+  const token = reg.cookie.split(";")[0].split("=")[1];
+  const who = getPrincipal({ cookie: `a=b; humain_session=${token}` });
+  assert.equal(who.provider, "password");
+  assert.equal(who.details, "amrit@example.com");
+  assert.equal((await H.me({ repo, principal: who })).json.user.name, "amrit@example.com");
+
+  // A tampered signature is no signature at all.
+  assert.equal(getPrincipal({ cookie: "humain_session=" + token.slice(0, -4) + "aaaa" }), null);
+  assert.equal(getPrincipal({ cookie: "humain_session=" + token.split(".")[0] }), null);
+  // And an expired one has expired.
+  const old = A.signSession({ id: "x", email: "a@b.c" }, Date.now() - 40 * 86400000);
+  assert.equal(A.readSession(old), null);
+
+  // Registering twice with the same address is refused, whatever the case.
+  const again = await run(H.registerAccount, { repo, body: { email: "AMRIT@example.com", password: "a different long one", name: "Someone" } });
+  assert.equal(again.status, 400);
+  assert.match(again.json.error, /already an account/);
+
+  // A wrong password and an unknown address give the same answer, so the form can't be
+  // used to find out who has registered.
+  const wrong = await run(H.signInAccount, { repo, body: { email: "amrit@example.com", password: "not the password" } });
+  const absent = await run(H.signInAccount, { repo, body: { email: "nobody@example.com", password: "not the password" } });
+  assert.equal(wrong.status, 401);
+  assert.deepEqual(wrong.json, absent.json);
+
+  const inAgain = await H.signInAccount({ repo, body: { email: "amrit@example.com", password: "correct horse battery" } });
+  assert.equal(inAgain.status, 200);
+  assert.ok(A.readSession(inAgain.cookie.split(";")[0].split("=")[1]));
+
+  // Short and obvious passwords are refused.
+  for (const password of ["short", "password123456", "12345678901"]) {
+    const r = await run(H.registerAccount, { repo, body: { email: "new@example.com", password, name: "New" } });
+    assert.equal(r.status, 400, password);
+  }
+
+  // Signing out clears the cookie.
+  assert.match((await H.signOutAccount()).cookie, /humain_session=; .*Max-Age=0/);
+
+  // Changing it needs the old one, and only works on a password account.
+  const nope = await run(H.changePassword, { repo, principal: who, body: { current: "wrong", password: "another long phrase" } });
+  assert.equal(nope.status, 401);
+  await H.changePassword({ repo, principal: who, body: { current: "correct horse battery", password: "another long phrase" } });
+  assert.equal((await run(H.signInAccount, { repo, body: { email: "amrit@example.com", password: "correct horse battery" } })).status, 401);
+  assert.equal((await H.signInAccount({ repo, body: { email: "amrit@example.com", password: "another long phrase" } })).status, 200);
+  const viaGithub = await run(H.changePassword, { repo, principal: user("gh-1"), body: { current: "x", password: "another long phrase" } });
+  assert.equal(viaGithub.status, 400);
+});
+
+test("the API says what this deployment can do, without saying how", async () => {
+  process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
+  process.env.DEV_SHOW_CODES = "1";
+  const withMail = await H.health({ mailer: { send: async () => {} } });
+  assert.deepEqual(withMail.json.features, { passwords: true, email: true, codesShown: true });
+  const without = await H.health({});
+  assert.equal(without.json.features.email, false);
+  // No secret and no connection string ever travel with it.
+  assert.equal(JSON.stringify(withMail.json).includes("test-secret"), false);
+
+  delete process.env.AUTH_SECRET;
+  assert.equal((await H.health({})).json.features.passwords, false);
+  // And with passwords off, the forms say what to do instead of naming a setting.
+  const repo = fresh();
+  const r = await run(H.signInAccount, { repo, body: { email: "a@b.co", password: "whatever it is" } });
+  assert.equal(r.status, 503);
+  assert.match(r.json.error, /Microsoft or GitHub/);
+  assert.equal(/AUTH_SECRET|env|setting/i.test(r.json.error), false);
+  process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
+
+  // With no mailer and no dev codes, asking for a reset says how to get help.
+  delete process.env.DEV_SHOW_CODES;
+  await H.registerAccount({ repo, body: { email: "a@b.co", password: "a long enough one", name: "A" } });
+  const noMail = await run(H.resetStart, { repo, body: { email: "a@b.co" } });
+  assert.equal(noMail.status, 503);
+  assert.match(noMail.json.error, /Get in touch/);
+  process.env.DEV_SHOW_CODES = "1";
+});
+
+test("resetting a forgotten password", async () => {
+  process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
+  process.env.DEV_SHOW_CODES = "1";
+  const A = require("../src/lib/accounts");
+  const repo = fresh();
+  await H.registerAccount({ repo, body: { email: "amrit@example.com", password: "the first password", name: "Amrit" } });
+  const first = await H.signInAccount({ repo, body: { email: "amrit@example.com", password: "the first password" } });
+  const oldToken = first.cookie.split(";")[0].split("=")[1];
+
+  // Asking about an address with no account says exactly what asking about one with an
+  // account says, and sends nothing.
+  const sent = [];
+  const mailer = { send: async (m) => sent.push(m) };
+  const stranger = await H.resetStart({ repo, body: { email: "nobody@example.com" }, mailer });
+  assert.deepEqual(stranger.json, { sent: true, email: "nobody@example.com" });
+  assert.equal(sent.length, 0);
+
+  const start = await H.resetStart({ repo, body: { email: "AMRIT@example.com" }, mailer });
+  assert.deepEqual(start.json, { sent: true, email: "amrit@example.com" });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /\b\d{6}\b/);
+  assert.equal(sent[0].to, "amrit@example.com");
+  const code = sent[0].text.match(/\b(\d{6})\b/)[1];
+  // The code is held as a hash, never in the clear.
+  const held = await repo.get("accounts", (await repo.all("accounts"))[0].id);
+  assert.ok(held.reset.codeHash && !JSON.stringify(held.reset).includes(code));
+
+  // A second code can't be asked for straight away.
+  await assert.rejects(() => H.resetStart({ repo, body: { email: "amrit@example.com" }, mailer }), (e) => e.status === 429);
+
+  // Wrong codes are counted, and run out.
+  for (let i = 0; i < 5; i++) {
+    const r = await run(H.resetConfirm, { repo, body: { email: "amrit@example.com", code: "000000", password: "a brand new password" } });
+    assert.equal(r.status, 400, "attempt " + i);
+  }
+  assert.equal((await run(H.resetConfirm, { repo, body: { email: "amrit@example.com", code, password: "a brand new password" } })).status, 429);
+
+  // Start again, and use it properly.
+  const retry = await H.resetStart({ repo, body: { email: "amrit@example.com" }, mailer, now: Date.now() + 120000 });
+  const code2 = sent[sent.length - 1].text.match(/\b(\d{6})\b/)[1];
+  assert.equal(retry.json.sent, true);
+  // Too short a new password is refused before the code is spent.
+  assert.equal((await run(H.resetConfirm, { repo, body: { email: "amrit@example.com", code: code2, password: "short" } })).status, 400);
+
+  const done = await H.resetConfirm({ repo, body: { email: "amrit@example.com", code: code2, password: "a brand new password" } });
+  assert.equal(done.status, 200);
+  // They are signed in on this device...
+  const fresh2 = A.readSession(done.cookie.split(";")[0].split("=")[1]);
+  assert.equal(fresh2.details, "amrit@example.com");
+  assert.equal(await A.sessionIsLive(repo, fresh2), true);
+  // ...and signed out everywhere else, because the old password is what that session rested on.
+  assert.equal(await A.sessionIsLive(repo, A.readSession(oldToken)), false);
+
+  // The old password is gone, the new one works, and the code cannot be used twice.
+  assert.equal((await run(H.signInAccount, { repo, body: { email: "amrit@example.com", password: "the first password" } })).status, 401);
+  assert.equal((await H.signInAccount({ repo, body: { email: "amrit@example.com", password: "a brand new password" } })).status, 200);
+  assert.equal((await run(H.resetConfirm, { repo, body: { email: "amrit@example.com", code: code2, password: "yet another password" } })).status, 400);
+
+  // An expired code is no good either.
+  await H.resetStart({ repo, body: { email: "amrit@example.com" }, mailer, now: Date.now() + 999999 });
+  const code3 = sent[sent.length - 1].text.match(/\b(\d{6})\b/)[1];
+  const late = await run(H.resetConfirm, { repo, body: { email: "amrit@example.com", code: code3, password: "one more password" }, now: Date.now() + 999999 + 31 * 60 * 1000 });
+  assert.equal(late.status, 400);
+});
+
+test("changing a password signs the other devices out", async () => {
+  process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
+  const A = require("../src/lib/accounts");
+  const repo = fresh();
+  await H.registerAccount({ repo, body: { email: "two@example.com", password: "the first password", name: "Two" } });
+  const laptop = A.readSession((await H.signInAccount({ repo, body: { email: "two@example.com", password: "the first password" } })).cookie.split(";")[0].split("=")[1]);
+  const phone = A.readSession((await H.signInAccount({ repo, body: { email: "two@example.com", password: "the first password" } })).cookie.split(";")[0].split("=")[1]);
+  assert.equal(await A.sessionIsLive(repo, phone), true);
+
+  const res = await H.changePassword({ repo, principal: laptop, body: { current: "the first password", password: "the second password" } });
+  assert.equal(await A.sessionIsLive(repo, phone), false);
+  assert.equal(await A.sessionIsLive(repo, A.readSession(res.cookie.split(";")[0].split("=")[1])), true);
+  // A session for an account that has gone is not live either.
+  assert.equal(await A.sessionIsLive(repo, { provider: "password", userId: "pw:nope", sessions: 0 }), false);
+  // Microsoft and GitHub sessions are not ours to judge.
+  assert.equal(await A.sessionIsLive(repo, { provider: "github", userId: "gh-1" }), true);
+});
+
+test("a provider sign-in still wins over a session cookie", () => {
+  process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
+  const A = require("../src/lib/accounts");
+  const token = A.signSession({ id: "acct:1", email: "a@b.c" });
+  const header = Buffer.from(JSON.stringify({ userId: "u1", identityProvider: "github", userDetails: "amrit" })).toString("base64");
+  const p = getPrincipal({ "x-ms-client-principal": header, cookie: "humain_session=" + token });
+  assert.equal(p.userId, "u1");
+  assert.equal(p.provider, "github");
+});
+
+test("supervision is asked, not told", async () => {
+  const repo = fresh();
+  const sup = await verifiedProfile(repo, "u-sup", { name: "Supervisor One" });
+  const stu = await verifiedProfile(repo, "u-stu", { name: "Student One", visibility: "public" });
+
+  // Adding someone asks them: the entry is saved pending, and shows on neither page.
+  await H.putProfile({
+    repo, principal: user("u-sup"),
+    body: profile({ name: "Supervisor One", handle: "h-u-sup", supervising: [{ researcherId: stu.id, role: "PhD student" }] }),
+  });
+  const saved = await repo.get("researchers", sup.id);
+  assert.equal(saved.supervising[0].status, "pending");
+  assert.ok(saved.supervising[0].askedAt);
+  const seen = await H.network({ repo, principal: user("u-stu") });
+  assert.deepEqual(seen.json.researchers.find((r) => r.id === sup.id).supervising, []);
+
+  // It does show on the student's notifications.
+  assert.equal(seen.json.notifications.length, 1);
+  assert.equal(seen.json.notifications[0].from.name, "Supervisor One");
+  assert.equal(seen.json.notifications[0].role, "PhD student");
+  // And on nobody else's.
+  const other = await H.network({ repo, principal: user("u-sup") });
+  assert.equal(other.json.notifications.length, 0);
+
+  // Only the person named can answer.
+  const nosy = await run(H.respondSupervision, { repo, principal: user("u-sup"), params: { id: sup.id }, body: { action: "accept" } });
+  assert.equal(nosy.status, 404);
+
+  await H.respondSupervision({ repo, principal: user("u-stu"), params: { id: sup.id }, body: { action: "accept" } });
+  const now = await H.network({ repo, principal: user("u-stu") });
+  assert.equal(now.json.researchers.find((r) => r.id === sup.id).supervising.length, 1);
+  assert.equal(now.json.notifications.length, 0);
+
+  // Saving the profile again can't turn the answer back into a request, or forge one.
+  await H.putProfile({
+    repo, principal: user("u-sup"),
+    body: profile({ name: "Supervisor One", handle: "h-u-sup", supervising: [{ researcherId: stu.id, role: "Postdoc", status: "accepted" }] }),
+  });
+  const again = await repo.get("researchers", sup.id);
+  assert.equal(again.supervising[0].status, "accepted");
+  assert.equal(again.supervising[0].role, "Postdoc");
+
+  // Declining takes it off both pages and leaves nothing waiting.
+  await H.respondSupervision({ repo, principal: user("u-stu"), params: { id: sup.id }, body: { action: "decline" } });
+  const after = await H.network({ repo, principal: user("u-stu") });
+  assert.deepEqual(after.json.researchers.find((r) => r.id === sup.id).supervising, []);
+  assert.equal(after.json.notifications.length, 0);
+  // A declined entry is not quietly asked again on the next save.
+  await H.putProfile({
+    repo, principal: user("u-sup"),
+    body: profile({ name: "Supervisor One", handle: "h-u-sup", supervising: [{ researcherId: stu.id, role: "PhD student" }] }),
+  });
+  assert.equal((await repo.get("researchers", sup.id)).supervising[0].status, "declined");
+});
+
+test("a paper has to list the person adding it, and the web and API copies agree", () => {
+  const vm = require("node:vm");
+  const src = fs
+    .readFileSync(path.join(__dirname, "../../web/src/lib/authors.js"), "utf8")
+    .replace(/export (const|function)/g, "$1");
+  const ctx = {};
+  vm.runInNewContext(src + ";__out = { listsAuthor, sameAuthor, writingNames };", ctx);
+  const api = require("../src/lib/authors");
+
+  const cases = [
+    // The ordinary case, both ways round.
+    [["Dr Rhea Mehta"], ["Mehta, R.", "Okafor, C."], true],
+    [["Mehta, R."], ["Rhea Mehta"], true],
+    // Same surname, different person.
+    [["Rhea Mehta"], ["Mehta, S."], false],
+    [["Rhea Mehta"], ["Okafor, C."], false],
+    // The ways names really vary.
+    [["Sofia Peña-López"], ["Pena Lopez, S."], true],
+    [["Jan van der Berg"], ["van der Berg, J."], true],
+    [["Amara Nwosu"], ["Nwosu"], true],
+    [["Chen Wei"], ["Wei, C. H."], true],
+    // A name they published under before changing it.
+    [["Rhea Mehta", "Rhea Patel"], ["Patel, R.", "Okafor, C."], true],
+    [["Rhea Mehta"], ["Patel, R."], false],
+    // Nothing to go on either side.
+    [["Rhea Mehta"], [], false],
+    [[""], ["Mehta, R."], false],
+  ];
+  for (const [names, authors, want] of cases) {
+    assert.equal(api.listsAuthor(names, authors), want, `${names.join("/")} in ${authors.join("; ")}`);
+    assert.equal(ctx.__out.listsAuthor(names, authors), want, `web copy: ${names.join("/")}`);
+  }
+  assert.deepEqual(api.writingNames({ name: " Rhea Mehta ", alsoKnownAs: ["Rhea Patel", ""] }), ["Rhea Mehta", "Rhea Patel"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.__out.writingNames({ name: "Rhea Mehta" }))), ["Rhea Mehta"]);
+});
+
+test("looking a DOI up refuses a paper the researcher did not write", async () => {
+  const repo = fresh();
+  await verifiedProfile(repo, "u-aut", { name: "Amara Nwosu" });
+  const theirs = async (doi) => ({ doi, title: "Someone else's paper", authorNames: ["Okafor, C.", "Lindqvist, E."] });
+  const res = await run(H.resolveDoi, { repo, principal: user("u-aut"), query: "10.1000/other", crossref: theirs });
+  assert.equal(res.status, 400);
+  assert.match(res.json.error, /doesn't list Amara Nwosu among its authors/);
+  assert.match(res.json.error, /Okafor, C\.; Lindqvist, E\./);
+
+  // Her own work still comes back, under the name on the profile.
+  const hers = async (doi) => ({ doi, title: "Hers", authorNames: ["Nwosu, A.", "Park, J."] });
+  const ok = await H.resolveDoi({ repo, principal: user("u-aut"), query: "10.1000/mine", crossref: hers });
+  assert.equal(ok.json.title, "Hers");
+
+  // And so does work published under a name she has said is also hers.
+  await H.putProfile({
+    repo, principal: user("u-aut"),
+    body: profile({ name: "Amara Nwosu", handle: "h-u-aut", alsoKnownAs: ["Amara Okonkwo"] }),
+  });
+  const before = async (doi) => ({ doi, title: "Earlier", authorNames: ["Okonkwo, A."] });
+  const ok2 = await H.resolveDoi({ repo, principal: user("u-aut"), query: "10.1000/early", crossref: before });
+  assert.equal(ok2.json.title, "Earlier");
+
+  // Someone with no profile yet has no name to check against, so the form does it instead.
+  const none = await H.resolveDoi({ repo, principal: user("u-nobody"), query: "10.1000/other", crossref: theirs });
+  assert.equal(none.json.title, "Someone else's paper");
+});
+
 test("author names turn into Harvard format", () => {
   const { harvardAuthors } = require("../src/lib/harvard");
   assert.equal(harvardAuthors(["Jane Ann Smith"]), "Smith, J.A.");

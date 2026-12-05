@@ -5,7 +5,9 @@ import { StepArt } from "../components/stepart.jsx";
 import { Cover, DeadlinePill, Flag, Icon, Spark, TrendChips, VerifiedBadge } from "../components/ui.jsx";
 import { Globe } from "../components/globe.jsx";
 import { StudyAction, StudyCard, Toolbar, studyTrend, ApplicationStages } from "../components/cards.jsx";
-import { AUTH, S, byId, role, studyGroupName, studyVerified } from "../lib/store.js";
+import { AUTH, S, byId, role, setIntent, studyGroupName, studyVerified } from "../lib/store.js";
+import { MIN_PASSWORD } from "../lib/password.js";
+import { ChangePassword } from "../components/account.jsx";
 import { countryInfo, fmtDate, isOpen, matches, plural, today, uniq } from "../lib/util.js";
 import { HlgBadge } from "../components/hlg.jsx";
 import { Field, Form, SubmitButton, navigate, reducedMotion, replaceRoute, useRoute, useUI } from "../lib/ui.jsx";
@@ -456,7 +458,24 @@ export function Studies({ filters, setFilters, onApply, onNewStudy, onVerify }) 
 
 /* ================= global reach ================= */
 export function Reach({ dark }) {
+  const { backend } = useUI();
   const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
+  // The page is a count of who is here, so it recounts when you open it rather than
+  // showing whatever the totals were when the tab was first loaded. People register and
+  // delete accounts while a tab sits open, and a stale figure here is simply wrong.
+  const [at, setAt] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        await backend.refreshPublic?.();
+      } catch (e) {}
+      if (alive) setAt(new Date());
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [backend]);
   const pCountries = S.stats.participantsByCountry || S.stats.byCountry || {};
   const rCountries = S.stats.researchersByCountry || {};
   const list = Object.entries(pCountries).sort((a, b) => b[1] - a[1]);
@@ -519,7 +538,18 @@ export function Reach({ dark }) {
       <div className="intro">
         <div>
           <h1>Global reach</h1>
-          <p className="soft">Where participants and researchers on HumAIn Labs are based. Hover a marker for the count.</p>
+          <p className="soft">
+            Where participants and researchers on HumAIn Labs are based. Hover a marker for the count.
+            {at && (
+              <>
+                {" "}
+                <span className="small">
+                  Counted at{" "}
+                  <time dateTime={at.toISOString()}>{at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>.
+                </span>
+              </>
+            )}
+          </p>
         </div>
       </div>
       <div className="stats">
@@ -853,6 +883,15 @@ export function About() {
 
 /* ================= sign in and register ================= */
 const AUTH_COPY = {
+  reset: {
+    title: "Reset your password",
+    eyebrow: "Forgotten password",
+    steps: [
+      ["Give us your email", "The address you registered with. We send a six-digit code to it."],
+      ["Check your inbox", "The code lasts thirty minutes. If it hasn't arrived after a minute or two, look in your spam folder before asking for another."],
+      ["Choose a new password", "Enter the code and the password you want. You'll be signed in straight away, and anywhere else still signed in on the old password is signed out."],
+    ],
+  },
   participant: {
     title: "Take part in research",
     steps: [
@@ -871,9 +910,131 @@ const AUTH_COPY = {
   },
 };
 
+/**
+ * Resetting a forgotten password, in two steps on one page.
+ *
+ * The address is asked for first and then left on screen, so the code that arrives has
+ * something to belong to. Asking for a code says nothing about whether that address has an
+ * account — the answer is the same either way — so the second step is shown whatever was
+ * typed, and a wrong address simply never produces a code that works.
+ */
+function ResetForm({ onDone, onBack }) {
+  const { backend } = useUI();
+  const [sent, setSent] = useState(null);
+  const [again, setAgain] = useState(false);
+  // Asked before anything is typed: a form that takes an email address and then says it
+  // cannot send has wasted the person's time and told them nothing they can act on.
+  const [can, setCan] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    backend.features?.().then((f) => alive && setCan(f));
+    return () => {
+      alive = false;
+    };
+  }, [backend]);
+  const noEmail = can && can.email === false && !can.codesShown;
+
+  if (noEmail)
+    return (
+      <div className="stack">
+        <p className="soft" style={{ margin: 0 }}>
+          We can't send email at the moment, so we can't send you a code.
+        </p>
+        <p className="small soft" style={{ margin: 0 }}>
+          <a href="#/about">Get in touch</a> and we'll sort your account out by hand. If you signed in with Microsoft or GitHub, that
+          still works — there's no password on those accounts to reset.
+        </p>
+        <p className="small soft" style={{ margin: 0 }}>
+          <button className="link" type="button" onClick={onBack}>
+            Back to sign in
+          </button>
+        </p>
+      </div>
+    );
+
+  if (!sent)
+    return (
+      <Form
+        className="stack"
+        onSubmit={async (d) => {
+          const email = String(d.email || "").trim().toLowerCase();
+          setSent({ email, ...(await backend.resetStart(email)) });
+        }}
+      >
+        <p className="soft" style={{ margin: "0 0 4px" }}>
+          Give us the address you registered with and we'll send you a six-digit code.
+        </p>
+        <Field label="Email">
+          <input name="email" type="email" required autoComplete="email" autoFocus />
+        </Field>
+        <SubmitButton>Send me a code</SubmitButton>
+        <p className="small soft" style={{ margin: 0 }}>
+          <button className="link" type="button" onClick={onBack}>
+            Back to sign in
+          </button>
+        </p>
+      </Form>
+    );
+
+  return (
+    <Form
+      className="stack"
+      onSubmit={async (d) => {
+        await backend.resetConfirm({ email: sent.email, code: d.code, password: d.password });
+        onDone();
+      }}
+    >
+      <p className="soft" style={{ margin: "0 0 4px" }}>
+        If <strong>{sent.email}</strong> has an account, a code is on its way to it. It lasts thirty minutes.
+      </p>
+      {sent.devCode && (
+        <div className="demo-hint">
+          No email service here, so the code is <strong>{sent.devCode}</strong>. On the deployed site it arrives in your inbox.
+        </div>
+      )}
+      <Field label="The six-digit code">
+        <input name="code" inputMode="numeric" autoComplete="one-time-code" required maxLength="10" placeholder="000000" autoFocus />
+      </Field>
+      <Field
+        label="New password"
+        hint={<div className="counter" style={{ textAlign: "left" }}>At least {MIN_PASSWORD} characters. A short phrase you'll remember works well.</div>}
+      >
+        <input name="password" type="password" required minLength={MIN_PASSWORD} maxLength="200" autoComplete="new-password" />
+      </Field>
+      <SubmitButton>Set the new password</SubmitButton>
+      <p className="small soft" style={{ margin: 0 }}>
+        Nothing arrived?{" "}
+        <button
+          className="link"
+          type="button"
+          disabled={again}
+          onClick={async () => {
+            setAgain(true);
+            try {
+              setSent({ ...sent, ...(await backend.resetStart(sent.email)) });
+            } catch (e) {
+              setSent({ ...sent, note: e.message });
+            }
+            setTimeout(() => setAgain(false), 60000);
+          }}
+        >
+          Send another
+        </button>{" "}
+        after a minute, or{" "}
+        <button className="link" type="button" onClick={onBack}>
+          go back
+        </button>
+        . Check your spam folder first.
+      </p>
+      {sent.note && <p className="small" style={{ margin: 0, color: "var(--amber)" }}>{sent.note}</p>}
+    </Form>
+  );
+}
+
 export function Auth({ route, afterAuth, setAfterAuth }) {
   const { backend, toast } = useUI();
-  const mode = route.q.get("mode") === "register" ? "register" : "signin";
+  const asked = route.q.get("mode");
+  const mode = asked === "register" ? "register" : asked === "reset" ? "reset" : "signin";
   const as = route.q.get("as") === "researcher" ? "researcher" : "participant";
   const switchTo = (key, val) => {
     const q = route.q;
@@ -891,7 +1052,10 @@ export function Auth({ route, afterAuth, setAfterAuth }) {
   // deleted a participant account and come back to register lands here.
   const wantsResearcher = route.q.get("as") === "researcher";
   useEffect(() => {
-    if (AUTH.user && !AUTH.researcher && wantsResearcher) navigate("#/profile/edit");
+    if (!wantsResearcher) return;
+    // Asking for the researcher side is what puts the account on it, menu and all.
+    if (!AUTH.participant) setIntent("researcher");
+    if (AUTH.user && !AUTH.researcher) navigate("#/profile/edit");
   }, [wantsResearcher, AUTH.user, AUTH.researcher]);
 
   if (AUTH.user) {
@@ -928,101 +1092,130 @@ export function Auth({ route, afterAuth, setAfterAuth }) {
                 Sign out
               </button>
             </div>
+            {/* The account, as opposed to the profile: this is where someone comes
+                looking for it, having arrived on the sign-in page already signed in. */}
+            <ChangePassword />
           </div>
         </div>
       </div>
     );
   }
 
-  const c = AUTH_COPY[as];
-  let form;
-  if (backend.kind === "azure") {
-    const target =
-      as === "researcher"
-        ? mode === "register"
-          ? "#/profile/edit"
-          : "#/dashboard"
-        : afterAuth?.hash && afterAuth.hash !== "#/"
-        ? afterAuth.hash
-        : "#/studies";
-    const back = encodeURIComponent("/" + target);
-    form = (
-      <>
-        <p className="soft small">
-          {mode === "register"
-            ? "Registering uses your existing Microsoft or GitHub account, so there's no new password to remember."
-            : "Sign in with the account you registered with."}
-        </p>
-        <a className="btn provider" href={`/.auth/login/aad?post_login_redirect_uri=${back}`}>
-          <Icon.ms /> {mode === "register" ? "Register" : "Sign in"} with Microsoft
-        </a>
-        <a className="btn provider" href={`/.auth/login/github?post_login_redirect_uri=${back}`}>
-          <Icon.gh /> {mode === "register" ? "Register" : "Sign in"} with GitHub
-        </a>
-        {as === "researcher" && mode === "register" && (
-          <p className="small soft" style={{ marginTop: 14 }}>
-            Next you'll set up your researcher profile and verify your institution email.
-          </p>
-        )}
-      </>
+  const c = mode === "reset" ? AUTH_COPY.reset : AUTH_COPY[as];
+  // Where you land once you are in. A researcher registering goes to the profile form;
+  // anyone else goes back to whatever they were trying to do before they were asked.
+  const target =
+    as === "researcher"
+      ? mode === "register"
+        ? "#/profile/edit"
+        : "#/dashboard"
+      : afterAuth?.hash && afterAuth.hash !== "#/" && afterAuth.hash !== "#"
+      ? afterAuth.hash
+      : "#/studies";
+
+  const land = () => {
+    const after = afterAuth;
+    setAfterAuth(null);
+    if (as === "researcher") {
+      toast(AUTH.researcher ? `Signed in as ${AUTH.researcher.name}.` : "Now set up your researcher profile.");
+      navigate(AUTH.researcher ? "#/dashboard" : "#/profile/edit");
+      return;
+    }
+    toast(
+      AUTH.researcher
+        ? "This email has a researcher profile, so you're in the researcher view."
+        : mode === "register"
+        ? "Account created. You can apply to studies now."
+        : "Signed in."
     );
-  } else {
-    form = (
+    navigate(after?.hash && after.hash !== "#/" && after.hash !== "#" ? after.hash : AUTH.researcher ? "#/dashboard" : "#/studies");
+    if (after?.then && !AUTH.researcher) setTimeout(after.then, 50);
+  };
+
+  const form = mode === "reset" ? (
+    <ResetForm
+      onDone={() => {
+        toast("Password changed, and you're signed in.");
+        navigate(AUTH.researcher ? "#/dashboard" : "#/studies");
+      }}
+      onBack={() => switchTo("mode", "signin")}
+    />
+  ) : (
+    <>
       <Form
         id="auth-form"
         className="stack"
-        onSubmit={(d) => {
-          const email = d.email.toLowerCase();
-          const existing = S.researchers.find((x) => (x.userId || "").toLowerCase() === "demo:" + email);
-          const name = d.name || existing?.name || email.split("@")[0];
-          backend.demoSignIn(name, email);
-          const after = afterAuth;
-          setAfterAuth(null);
-          if (as === "researcher") {
-            toast(AUTH.researcher ? `Signed in as ${AUTH.researcher.name}.` : "Now set up your researcher profile.");
-            navigate(AUTH.researcher ? "#/dashboard" : "#/profile/edit");
-            return;
-          }
-          toast(
-            AUTH.researcher
-              ? "This email has a researcher profile, so you're in the researcher view."
-              : mode === "register"
-              ? "Account created. You can apply to studies now."
-              : "Signed in."
-          );
-          navigate(after?.hash && after.hash !== "#/" && after.hash !== "#" ? after.hash : AUTH.researcher ? "#/dashboard" : "#/studies");
-          if (after?.then && !AUTH.researcher) setTimeout(after.then, 50);
+        onSubmit={async (d) => {
+          const email = String(d.email || "").trim().toLowerCase();
+          if (mode === "register") await backend.registerAccount({ name: d.name, email, password: d.password });
+          else await backend.signInAccount({ email, password: d.password });
+          land();
         }}
       >
         {mode === "register" && (
           <Field label="Full name">
-            <input name="name" required autoComplete="name" />
+            <input name="name" required maxLength="120" autoComplete="name" />
           </Field>
         )}
         <Field label={as === "researcher" ? "Email you use for research" : "Email"}>
           <input name="email" type="email" required autoComplete="email" />
         </Field>
+        <Field
+          label="Password"
+          hint={mode === "register" ? <div className="counter" style={{ textAlign: "left" }}>At least {MIN_PASSWORD} characters. A short phrase you'll remember works well.</div> : null}
+        >
+          <input
+            name="password"
+            type="password"
+            required
+            minLength={mode === "register" ? MIN_PASSWORD : undefined}
+            maxLength="200"
+            autoComplete={mode === "register" ? "new-password" : "current-password"}
+          />
+        </Field>
         <SubmitButton>
           {mode === "register" ? (as === "researcher" ? "Register and set up profile" : "Create participant account") : "Sign in"}
         </SubmitButton>
-        <div className="demo-hint" style={{ marginTop: 0 }}>
-          Preview: no password needed. On the Azure version this uses Microsoft or GitHub sign-in.{" "}
-          {as === "researcher" && mode === "signin" && (
-            <>
-              Try <strong>r.mehta@example.edu</strong> to use an existing researcher profile.
-            </>
-          )}
-        </div>
       </Form>
-    );
-  }
+      {mode === "signin" && (
+        <p className="small soft" style={{ margin: "10px 0 0" }}>
+          <button className="link" onClick={() => switchTo("mode", "reset")}>
+            Forgotten your password?
+          </button>
+        </p>
+      )}
+      {backend.kind === "azure" ? (
+        <>
+          <p className="auth-or">
+            <span>or</span>
+          </p>
+          <a className="btn provider" href={`/.auth/login/aad?post_login_redirect_uri=${encodeURIComponent("/" + target)}`}>
+            <Icon.ms /> {mode === "register" ? "Register" : "Sign in"} with Microsoft
+          </a>
+          <a className="btn provider" href={`/.auth/login/github?post_login_redirect_uri=${encodeURIComponent("/" + target)}`}>
+            <Icon.gh /> {mode === "register" ? "Register" : "Sign in"} with GitHub
+          </a>
+        </>
+      ) : (
+        <div className="demo-hint" style={{ marginTop: 14 }}>
+          Preview: accounts are kept in this browser only.{" "}
+          {mode === "signin" && <>Register first — a preview account doesn't carry over from the deployed site.</>}
+        </div>
+      )}
+      {as === "researcher" && mode === "register" && (
+        <p className="small soft" style={{ marginTop: 14 }}>
+          Next you'll set up your researcher profile and verify your institution email.
+        </p>
+      )}
+    </>
+  );
 
   return (
     <div className="wrap">
       <div className="auth-shell">
         <aside className="auth-side">
           <p className="eyebrow" style={{ color: "#93A5FF" }}>
-            {as === "researcher" ? "For researchers" : "For participants"}
+            {c.eyebrow || (as === "researcher" ? "For researchers" : "For participants")}
           </p>
           <h2>{c.title}</h2>
           <ol className="auth-steps">
@@ -1038,18 +1231,24 @@ export function Auth({ route, afterAuth, setAfterAuth }) {
           </ol>
         </aside>
         <div className="auth-card">
-          <div className="seg" role="tablist" aria-label="Account type">
-            <Seg k="as" val="participant" label="Participant" cur={as} />
-            <Seg k="as" val="researcher" label="Researcher" cur={as} />
-          </div>
-          <h1 className="auth-title">{mode === "register" ? "Create your account" : "Welcome back"}</h1>
-          <div className="tabs" role="tablist" aria-label="Sign in or register">
-            <Seg k="mode" val="signin" label="Sign in" cur={mode} />
-            <Seg k="mode" val="register" label="Register" cur={mode} />
-          </div>
+          {mode !== "reset" && (
+            <div className="seg" role="tablist" aria-label="Account type">
+              <Seg k="as" val="participant" label="Participant" cur={as} />
+              <Seg k="as" val="researcher" label="Researcher" cur={as} />
+            </div>
+          )}
+          <h1 className="auth-title">
+            {mode === "reset" ? "Reset your password" : mode === "register" ? "Create your account" : "Welcome back"}
+          </h1>
+          {mode !== "reset" && (
+            <div className="tabs" role="tablist" aria-label="Sign in or register">
+              <Seg k="mode" val="signin" label="Sign in" cur={mode} />
+              <Seg k="mode" val="register" label="Register" cur={mode} />
+            </div>
+          )}
           {form}
           <p className="small soft auth-switch">
-            {mode === "register" ? (
+            {mode === "reset" ? null : mode === "register" ? (
               <>
                 Already registered?{" "}
                 <button className="link" onClick={() => switchTo("mode", "signin")}>

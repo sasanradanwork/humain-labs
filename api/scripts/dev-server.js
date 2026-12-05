@@ -14,9 +14,12 @@ const { freshen } = require("../src/lib/freshen");
 const H = require("../src/lib/handlers");
 const { HttpError } = require("../src/lib/validate");
 const { getPrincipal } = require("../src/lib/auth");
+const { sessionIsLive } = require("../src/lib/accounts");
 
 const PORT = Number(process.env.PORT || 4280);
-process.env.DEV_SHOW_CODES = "1"; // no email service locally: verification codes are shown on screen
+process.env.DEV_SHOW_CODES = "1";
+process.env.AUTH_SECRET = process.env.AUTH_SECRET || "local-preview-only-secret-not-for-deployment";
+process.env.AUTH_INSECURE_COOKIE = "1"; // the preview is plain http // no email service locally: verification codes are shown on screen
 
 // Crossref is reached over the internet, which a development machine may not have.
 // DEV_CROSSREF_STUB=1 answers any well-formed DOI with a made-up paper, so the editor
@@ -69,12 +72,14 @@ const ROOT = path.join(__dirname, "..", "..", "web", "dist");
 const repo = memoryRepo(freshen(JSON.parse(fs.readFileSync(path.join(__dirname, "seed-data.json"), "utf8"))));
 
 const routes = [
-  ["GET", /^health$/, async () => ({ status: 200, json: { ok: true, backend: "azure" } })],
+  ["GET", /^health$/, H.health],
   ["GET", /^status$/, H.statusData],
   ["GET", /^roadmap$/, H.roadmap],
   ["POST", /^roadmap\/([^/]+)\/vote$/, H.roadmapVote],
   ["GET", /^public$/, H.publicData], ["GET", /^network$/, H.network],
   ["GET", /^ror$/, H.rorSearch], ["POST", /^profile\/scholar$/, H.fetchScholar], ["POST", /^verification\/start$/, H.verifyStart], ["POST", /^verification\/confirm$/, H.verifyConfirm], ["GET", /^me$/, H.me], ["PUT", /^profile$/, H.putProfile],
+  ["POST", /^auth\/register$/, H.registerAccount], ["POST", /^auth\/signin$/, H.signInAccount], ["POST", /^auth\/signout$/, H.signOutAccount], ["POST", /^auth\/password$/, H.changePassword],
+  ["POST", /^auth\/reset$/, H.resetStart], ["POST", /^auth\/reset\/confirm$/, H.resetConfirm],
   ["POST", /^groups$/, H.createGroup], ["PUT", /^groups\/([^/]+)$/, H.updateGroup], ["DELETE", /^groups\/([^/]+)$/, H.deleteGroup],
   ["POST", /^studies$/, H.createStudy], ["PUT", /^studies\/([^/]+)$/, H.updateStudy], ["DELETE", /^studies\/([^/]+)$/, H.deleteStudy],
   ["GET", /^studies\/([^/]+)\/applications$/, H.studyApplicants],
@@ -85,6 +90,7 @@ const routes = [
   ["PUT", /^profile\/photo$/, H.putPhoto], ["DELETE", /^profile\/photo$/, H.deletePhoto],
   ["GET", /^photos\/([^/]+)$/, H.getPhoto],
   ["POST", /^researchers\/([^/]+)\/endorse$/, H.endorseResearcher],
+  ["POST", /^researchers\/([^/]+)\/supervision$/, H.respondSupervision],
   ["GET", /^doi$/, H.resolveDoi],
   ["POST", /^applications\/([^/]+)\/withdraw$/, H.withdrawApplication],
   ["PUT", /^applications\/([^/]+)\/rating$/, H.rateApplication],
@@ -95,8 +101,8 @@ const routes = [
 const cookie = (req, k) => (req.headers.cookie || "").split(/;\s*/).map((c) => c.split("=")).find(([n]) => n === k)?.[1];
 // Same header format Static Web Apps sends, decoded by the same code the API uses in Azure.
 const rawPrincipal = (req) => { const c = cookie(req, "dev_principal"); return c ? decodeURIComponent(c) : null; };
-const principal = (req) => getPrincipal({ "x-ms-client-principal": rawPrincipal(req) });
-const send = (res, status, body, type = "application/json") => { res.writeHead(status, { "Content-Type": type }); res.end(type === "application/json" ? JSON.stringify(body) : body); };
+const principal = (req) => getPrincipal({ "x-ms-client-principal": rawPrincipal(req), cookie: req.headers.cookie || "" });
+const send = (res, status, body, type = "application/json", cookie) => { res.writeHead(status, { "Content-Type": type, ...(cookie ? { "Set-Cookie": cookie } : {}) }); res.end(type === "application/json" ? JSON.stringify(body) : body); };
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
@@ -107,7 +113,8 @@ http.createServer(async (req, res) => {
       if (!hit) continue;
       let body = null;
       if (m === "POST" || m === "PUT") { let raw = ""; for await (const ch of req) raw += ch; try { body = JSON.parse(raw || "null"); } catch { return send(res, 400, { error: "The request body must be JSON." }); } }
-      try { const r = await fn({ repo, principal: principal(req), params: { id: hit[1] && decodeURIComponent(hit[1]) }, query: url.searchParams.get("q"), body, ...(devCrossref ? { crossref: devCrossref } : {}), ...(devRor ? { http: devRor } : {}) }); return send(res, r.status, r.json); }
+      try { let who = principal(req); if (who && !(await sessionIsLive(repo, who))) who = null;
+        const r = await fn({ repo, principal: who, params: { id: hit[1] && decodeURIComponent(hit[1]) }, query: url.searchParams.get("q"), body, ...(devCrossref ? { crossref: devCrossref } : {}), ...(devRor ? { http: devRor } : {}) }); return send(res, r.status, r.json, "application/json", r.cookie); }
       catch (e) { if (e instanceof HttpError) return send(res, e.status, { error: e.message }); console.error(e); return send(res, 500, { error: "Server error" }); }
     }
     return send(res, 404, { error: "Not found" });

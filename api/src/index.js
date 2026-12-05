@@ -1,6 +1,7 @@
 "use strict";
 const { app } = require("@azure/functions");
 const { getPrincipal } = require("./lib/auth");
+const { sessionIsLive } = require("./lib/accounts");
 const { cosmosRepo } = require("./lib/repo");
 const { acsMailer } = require("./lib/mailer");
 const { HttpError } = require("./lib/validate");
@@ -24,8 +25,16 @@ function route(name, methods, path, handler) {
             try { body = JSON.parse(text); } catch { throw new HttpError(400, "The request body must be JSON."); }
           }
         }
-        const res = await handler({ repo: getRepo(), principal: getPrincipal(request.headers), params: request.params, query: request.query.get("q"), body, mailer: getMailer() });
-        return { status: res.status, jsonBody: res.json, headers: { "Cache-Control": "no-store" } };
+        const repo = getRepo();
+        let principal = getPrincipal(request.headers);
+        // A token says who someone was; the account says whether that still holds. A
+        // password change or a reset raises the account's session generation, and a
+        // cookie from before it stops counting here.
+        if (principal && !(await sessionIsLive(repo, principal))) principal = null;
+        const res = await handler({ repo, principal, params: request.params, query: request.query.get("q"), body, mailer: getMailer() });
+        // Signing in and out is the only thing that sets a cookie, and it sets exactly one.
+        const headers = { "Cache-Control": "no-store", ...(res.cookie ? { "Set-Cookie": res.cookie } : {}) };
+        return { status: res.status, jsonBody: res.json, headers };
       } catch (e) {
         if (e instanceof HttpError) return { status: e.status, jsonBody: { error: e.message } };
         context.error(e);
@@ -35,7 +44,7 @@ function route(name, methods, path, handler) {
   });
 }
 
-route("health", ["GET"], "health", async () => ({ status: 200, json: { ok: true, backend: "azure" } }));
+route("health", ["GET"], "health", H.health);
 route("status", ["GET"], "status", H.statusData);
 route("roadmap", ["GET"], "roadmap", H.roadmap);
 route("roadmapVote", ["POST"], "roadmap/{id}/vote", H.roadmapVote);
@@ -45,6 +54,12 @@ route("ror", ["GET"], "ror", async (ctx) => H.rorSearch({ ...ctx, query: ctx.que
 route("scholar", ["POST"], "profile/scholar", H.fetchScholar);
 route("verifyStart", ["POST"], "verification/start", H.verifyStart);
 route("verifyConfirm", ["POST"], "verification/confirm", H.verifyConfirm);
+route("authRegister", ["POST"], "auth/register", H.registerAccount);
+route("authSignIn", ["POST"], "auth/signin", H.signInAccount);
+route("authSignOut", ["POST"], "auth/signout", H.signOutAccount);
+route("authPassword", ["POST"], "auth/password", H.changePassword);
+route("authResetStart", ["POST"], "auth/reset", H.resetStart);
+route("authResetConfirm", ["POST"], "auth/reset/confirm", H.resetConfirm);
 route("me", ["GET"], "me", H.me);
 route("profile", ["PUT"], "profile", H.putProfile);
 route("groupsCreate", ["POST"], "groups", H.createGroup);
@@ -65,6 +80,7 @@ route("photoPut", ["PUT"], "profile/photo", H.putPhoto);
 route("photoDelete", ["DELETE"], "profile/photo", H.deletePhoto);
 route("photoGet", ["GET"], "photos/{id}", H.getPhoto);
 route("researcherEndorse", ["POST"], "researchers/{id}/endorse", H.endorseResearcher);
+route("supervisionRespond", ["POST"], "researchers/{id}/supervision", H.respondSupervision);
 route("doiResolve", ["GET"], "doi", H.resolveDoi);
 route("applicationsWithdraw", ["POST"], "applications/{id}/withdraw", H.withdrawApplication);
 route("applicationsRate", ["PUT"], "applications/{id}/rating", H.rateApplication);

@@ -3,9 +3,11 @@
 //  - Claude: the shared database a published claude.ai artifact provides
 //  - Local: this browser's storage, with demo content (for opening the file on its own)
 // The Azure API enforces the rules on the server; the other two check them here.
-import { AUTH, COLS, S, computeStats, notify, participantStats } from "./store.js";
+import { AUTH, COLS, S, computeStats, notify, participantStats, pendingForMe, setIntent } from "./store.js";
 import { FREE_MAIL, UserError, newGroupId, newResearcherId, today, uid } from "./util.js";
 import { cleanDoi, lookupDoi as clientLookupDoi } from "./doi.js";
+import { listsAuthor, wrongAuthorMessage, writingNames } from "./authors.js";
+import { checkPassword, hashPassword, passwordMatches } from "./password.js";
 import { harvardAuthors } from "./harvard.js";
 import { feeBreakdown, gbp } from "./money.js";
 import DEMO from "../data/seed.json";
@@ -13,6 +15,29 @@ import { freshen } from "./freshen.js";
 
 let onToast = () => {};
 export const setToaster = (fn) => (onToast = fn);
+
+/**
+ * Supervision rows for a profile being saved. Mirrors supervisionList on the server:
+ * supervision is a claim about somebody else, so someone newly added is asked rather than
+ * listed, and the answer they gave last time is carried over untouched.
+ */
+export const supervisionAgreed = (s) => !s.status || s.status === "accepted";
+function supervisionRows(next, before) {
+  const had = new Map((before || []).map((s) => [s.researcherId, s]));
+  const seen = new Set();
+  return (next || [])
+    .filter((s) => s && s.researcherId && !seen.has(s.researcherId) && seen.add(s.researcherId))
+    .map((s) => {
+      const old = had.get(s.researcherId);
+      return {
+        researcherId: s.researcherId,
+        role: s.role || "PhD student",
+        status: old ? old.status || "accepted" : "pending",
+        askedAt: old ? old.askedAt || today() : today(),
+        ...(old && old.answeredAt ? { answeredAt: old.answeredAt } : {}),
+      };
+    });
+}
 
 // Publications are entered as a list of author names; the saved string is the Harvard form.
 const withHarvard = (g) => ({
@@ -63,6 +88,16 @@ function docBackend(store, kind) {
   const withEdit = (members, rid) => (rid ? members.map((m) => (m.researcherId === rid ? { ...m, canEdit: true } : m)) : members);
   const isVisibleHere = (s) => !s.hidden && !!(S.researchers.find((r) => r.id === s.researcherId)?.verified) && (!s.closesAt || s.closesAt >= today());
 
+  const startSession = (name, email) => {
+    const addr = String(email || "").toLowerCase();
+    session = { userId: "demo:" + addr, name: name || addr, email: addr };
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    } catch (e) {}
+    self.syncAuth();
+    notify();
+  };
+
   const self = {
     kind,
     async init() {
@@ -75,27 +110,93 @@ function docBackend(store, kind) {
       self.syncAuth();
     },
     syncAuth() {
-      AUTH.user = session ? { name: session.name, email: session.email } : null;
+      AUTH.user = session ? { name: session.name, email: session.email, displayName: session.name } : null;
       AUTH.researcher = mine();
       AUTH.participant = myParticipant();
       S.myApps = session ? S.applications.filter((a) => a.userId === session.userId) : [];
       AUTH.stats = AUTH.participant ? participantStats(S.applications.filter((a) => a.userId === session.userId)) : null;
+      S.notifications = pendingForMe();
     },
     async refreshMe() {
       self.syncAuth();
       notify();
     },
-    demoSignIn(name, email) {
-      session = { userId: "demo:" + email.toLowerCase(), name, email };
-      try {
-        localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-      } catch (e) {}
+    /** Recount from the records as they stand, for pages that must not show stale totals. */
+    async refreshPublic() {
+      computeStats();
       self.syncAuth();
       notify();
+    },
+    /**
+     * Registering and signing in, the same two steps the deployed site takes. The hash
+     * lives in this browser's storage beside the rest of the preview data; see
+     * lib/password.js for why the preview holds one at all.
+     */
+    async registerAccount({ name, email, password }) {
+      const addr = String(email || "").trim().toLowerCase();
+      const problem = checkPassword(password);
+      if (problem) throw new UserError(problem);
+      if (S.accounts.some((a) => a.id === addr))
+        throw new UserError("There's already an account with that email address. Sign in instead, or use a different address.");
+      await store.put("accounts", { id: addr, email: addr, name: String(name || "").trim(), password: await hashPassword(password), createdAt: today() });
+      startSession(name, addr);
+    },
+    async signInAccount({ email, password }) {
+      const addr = String(email || "").trim().toLowerCase();
+      const acct = S.accounts.find((a) => a.id === addr);
+      // The same answer either way, so the form can't be used to find out who has registered.
+      if (!acct || !(await passwordMatches(password, acct.password)))
+        throw new UserError("That email address and password don't match an account.");
+      startSession(acct.name, addr);
+    },
+    /**
+     * Resetting a forgotten password. The preview has no email service, so the code is
+     * handed straight back and shown on the page; the deployed site sends it instead.
+     * Everything else matches: a six-digit code, half an hour to use it, five guesses, and
+     * the same answer whether or not the address has an account.
+     */
+    /** The preview has no mail server, and hands the code back on the page instead. */
+    async features() {
+      return { passwords: true, email: false, codesShown: true };
+    },
+    async resetStart(email) {
+      const addr = String(email || "").trim().toLowerCase();
+      const acct = S.accounts.find((a) => a.id === addr);
+      if (!acct) return { sent: true, email: addr };
+      const code = String(Math.floor(Math.random() * 1000000)).padStart(6, "0");
+      await store.put("accounts", { ...acct, reset: { code, expiresAt: Date.now() + 30 * 60 * 1000, attempts: 0 } });
+      return { sent: false, email: addr, devCode: code };
+    },
+    async resetConfirm({ email, code, password }) {
+      const addr = String(email || "").trim().toLowerCase();
+      const acct = S.accounts.find((a) => a.id === addr);
+      const held = acct && acct.reset;
+      const wrong = "That code isn't right, or it has expired. Ask for a new one.";
+      if (!held || Date.now() > held.expiresAt) throw new UserError(wrong);
+      if (held.attempts >= 5) throw new UserError("Too many wrong codes. Ask for a new one.");
+      if (String(code || "").replace(/\s/g, "") !== held.code) {
+        await store.put("accounts", { ...acct, reset: { ...held, attempts: held.attempts + 1 } });
+        throw new UserError(`${wrong} ${4 - held.attempts} tries left.`);
+      }
+      const problem = checkPassword(password);
+      if (problem) throw new UserError(problem);
+      const { reset, ...rest } = acct;
+      await store.put("accounts", { ...rest, password: await hashPassword(password), updatedAt: today() });
+      startSession(acct.name, addr);
+    },
+    async changePassword({ current, password }) {
+      if (!session) throw new UserError("Sign in to do this.");
+      const acct = S.accounts.find((a) => a.id === String(session.email || "").toLowerCase());
+      if (!acct) throw new UserError("This account doesn't have a password to change.");
+      if (!(await passwordMatches(current, acct.password))) throw new UserError("That isn't your current password.");
+      const problem = checkPassword(password);
+      if (problem) throw new UserError(problem);
+      await store.put("accounts", { ...acct, password: await hashPassword(password), updatedAt: today() });
     },
     /** @param to optional hash to land on, for sign-outs that shouldn't stay put. */
     signOut(to) {
       session = null;
+      setIntent("");
       try {
         localStorage.removeItem(SESSION_KEY);
       } catch (e) {}
@@ -109,6 +210,10 @@ function docBackend(store, kind) {
       if (S.researchers.some((r) => r.handle === p.handle && (!existing || r.id !== existing.id)))
         throw new UserError(`@${p.handle} is already taken. Choose another handle.`);
       const doc = { ...(existing || {}), ...p, id: existing?.id || uid(), publicId: existing?.publicId || newResearcherId(), userId: session.userId, createdAt: existing?.createdAt || today(), updatedAt: today() };
+      // Mirrors supervisionList on the server: the answer belongs to the person being
+      // named, so re-saving the profile carries it over rather than reading it from the
+      // form, and anyone newly added is only asked.
+      doc.supervising = supervisionRows(p.supervising, existing?.supervising);
       // Verification vouches for one institution, so it lapses if the institution changes.
       if (existing?.verified && existing.institution !== p.institution) delete doc.verified;
       await store.put("researchers", doc);
@@ -121,7 +226,16 @@ function docBackend(store, kind) {
     // one endorsement per pair per year, and endorsing again takes it back.
     // No API in the demo build, so the browser asks Crossref itself.
     async lookupDoi(doi) {
-      return clientLookupDoi(doi);
+      const row = await clientLookupDoi(doi);
+      // The same check the server runs: a publication list is a claim about who did the
+      // work, so a paper has to carry one of the names this profile publishes under.
+      const me = mine();
+      if (me) {
+        const names = writingNames(me);
+        if (names.length && (row.authorNames || []).length && !listsAuthor(names, row.authorNames))
+          throw new UserError(wrongAuthorMessage(me.name, row.authorNames));
+      }
+      return row;
     },
     async endorse(researcherId, year) {
       const me = needResearcher();
@@ -139,6 +253,25 @@ function docBackend(store, kind) {
       const doc = { ...target, endorsements };
       await store.put("researchers", doc);
       return doc;
+    },
+    /**
+     * The supervised researcher's answer. Mirrors respondSupervision on the server: only
+     * the person named can give it, and only about an entry that names them.
+     */
+    async answerSupervision(supervisorId, action) {
+      const me = needResearcher();
+      const sup = S.researchers.find((r) => r.id === supervisorId);
+      if (!sup) throw new UserError("That researcher no longer has a profile.");
+      const list = sup.supervising || [];
+      if (!list.some((x) => x.researcherId === me.id))
+        throw new UserError("That request is no longer there \u2014 they may have withdrawn it.");
+      await store.put("researchers", {
+        ...sup,
+        supervising: list.map((x) =>
+          x.researcherId === me.id ? { ...x, status: action === "accept" ? "accepted" : "declined", answeredAt: today() } : x
+        ),
+        updatedAt: today(),
+      });
     },
     async saveGroup(g0, id) {
       const g = withHarvard(g0);
@@ -221,14 +354,27 @@ function docBackend(store, kind) {
       await store.del("studies", id);
     },
     async rorSearch(q) {
-      needResearcher();
+      // Signing in is enough. Someone looking their institution up is usually part way
+      // through setting the profile up for the first time, so asking for a finished
+      // profile first would shut the lookup off exactly when it is needed.
+      if (!session) throw new UserError("Sign in to do this.");
       let d;
       try {
         const res = await fetch(`https://api.ror.org/v2/organizations?query=${encodeURIComponent(q)}`, { headers: { Accept: "application/json" } });
         if (!res.ok) throw new Error("bad status");
         d = await res.json();
       } catch (e) {
-        throw new UserError("Couldn't reach the ROR registry from this preview. On the deployed site the server looks it up.");
+        // The preview has no server to ask on its behalf, so when the registry can't be
+        // reached it falls back to the institutions already on the site. That is a far
+        // smaller list, but it keeps the lookup usable rather than dead.
+        const want = String(q || "").trim().toLowerCase();
+        const seen = new Map();
+        for (const r of S.researchers) {
+          if (!r.institution || !r.ror || !r.institution.toLowerCase().includes(want)) continue;
+          if (!seen.has(r.ror)) seen.set(r.ror, { ror: r.ror, name: r.institution, country: r.country || "", city: "" });
+        }
+        if (!seen.size) throw new UserError("Couldn't reach the ROR registry from this preview. On the deployed site the server looks it up.");
+        return [...seen.values()].slice(0, 6);
       }
       return (d.items || [])
         .slice(0, 6)
@@ -667,13 +813,16 @@ function azureBackend() {
     },
     async refreshMe() {
       const d = await api("GET", "me");
-      AUTH.user = d.user ? { name: d.user.name, email: /@/.test(d.user.name) ? d.user.name : "" } : null;
+      AUTH.user = d.user
+        ? { name: d.user.name, email: /@/.test(d.user.name) ? d.user.name : "", provider: d.user.provider || "", displayName: d.user.displayName || "" }
+        : null;
       AUTH.researcher = d.researcher;
       AUTH.participant = d.participant || null;
       AUTH.stats = d.stats || null;
       if (AUTH.researcher) {
         const n = await api("GET", "network");
         S.researchers = n.researchers;
+        S.notifications = n.notifications || [];
       if (n.baseline) S.baseline = n.baseline;
         S.groups = n.groups;
         S.stats = n.stats;
@@ -687,6 +836,7 @@ function azureBackend() {
           ...(n.myStudies || []).filter((x) => !publicIds.has(x.id)),
         ];
       } else {
+        S.notifications = [];
         S.studies = publicStudies;
         // Profiles set to public, same as the public group pages beside them.
         S.researchers = publicResearchers;
@@ -696,12 +846,57 @@ function azureBackend() {
       notify();
     },
     /** @param to optional hash to land on, for sign-outs that shouldn't stay put. */
-    signOut(to) {
+    /**
+     * Two ways in means two ways out: a password session is a cookie this API sets, and a
+     * Microsoft or GitHub session is one the hosting platform holds.
+     */
+    async signOut(to) {
+      setIntent("");
+      if (AUTH.user?.provider === "password") {
+        try {
+          await api("POST", "auth/signout");
+        } catch (e) {}
+        location.hash = to || "#/";
+        await self.init();
+        return;
+      }
       location.href = "/.auth/logout?post_logout_redirect_uri=" + encodeURIComponent("/" + (to || location.hash));
+    },
+    async registerAccount({ name, email, password }) {
+      await api("POST", "auth/register", { name, email, password });
+      await self.init();
+    },
+    async signInAccount({ email, password }) {
+      await api("POST", "auth/signin", { email, password });
+      await self.init();
+    },
+    async changePassword({ current, password }) {
+      await api("POST", "auth/password", { current, password });
+    },
+    /** What this deployment can do, so a form can say so before it is filled in. */
+    async features() {
+      try {
+        const d = await api("GET", "health");
+        return d.features || {};
+      } catch (e) {
+        return {};
+      }
+    },
+    async resetStart(email) {
+      return api("POST", "auth/reset", { email });
+    },
+    async resetConfirm({ email, code, password }) {
+      await api("POST", "auth/reset/confirm", { email, code, password });
+      await self.init();
     },
     async after() {
       await self.reload();
       await self.refreshMe();
+    },
+    /** Ask the server for the public figures again, for pages that must not show stale totals. */
+    async refreshPublic() {
+      await self.reload();
+      notify();
     },
     async saveProfile(p) {
       const r = await api("PUT", "profile", p);
@@ -716,6 +911,10 @@ function azureBackend() {
       const r = await api("POST", "researchers/" + encodeURIComponent(researcherId) + "/endorse", { year });
       await self.after();
       return r;
+    },
+    async answerSupervision(supervisorId, action) {
+      await api("POST", "researchers/" + encodeURIComponent(supervisorId) + "/supervision", { action });
+      await self.after();
     },
     async saveGroup(g, id) {
       const r = await api(id ? "PUT" : "POST", id ? "groups/" + encodeURIComponent(id) : "groups", g);

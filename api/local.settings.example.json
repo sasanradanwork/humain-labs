@@ -5,6 +5,7 @@
     "AzureWebJobsFeatureFlags": "EnableWorkerIndexing",
     "COSMOS_ENDPOINT": "https://<your-account>.documents.azure.com:443/",
     "COSMOS_KEY": "<primary key>",
-    "COSMOS_DATABASE": "humain"
+    "COSMOS_DATABASE": "humain",
+    "AUTH_SECRET": "<any long random string; signs the sign-in cookie>"
   }
 }

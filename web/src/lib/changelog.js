@@ -3,6 +3,54 @@
 
 export const SHIPPED = [
   {
+    date: "2026-12-05",
+    title: "Changing your password, and knowing when we can't email you",
+    body:
+      "There's a Change password section on your details or profile page, and on the account card, reachable by clicking your name " +
+      "in the header. The status page now checks email as its own line, so a deployment that can't send codes says so instead of " +
+      "letting people find out by filling a form in. Where it can't, the page says so before you type and points you to us.",
+  },
+  {
+    date: "2026-12-05",
+    title: "Resetting a forgotten password",
+    body:
+      "Ask for a code from the sign-in page, and it arrives by email. It lasts thirty minutes, allows five guesses and is spent the " +
+      "moment it works. Asking says nothing about whether an address has an account — the answer is the same either way. Setting a new " +
+      "password signs you in here and signs out anywhere else still using the old one, which is the point of resetting it.",
+  },
+  {
+    date: "2026-12-05",
+    title: "Email and password sign-in",
+    body:
+      "You can register and sign in with an email address and a password. Microsoft and GitHub still work, as the quicker route " +
+      "for anyone who has one, but neither is needed any more — taking part in a study no longer asks you to hold a developer account. " +
+      "Passwords are stored as scrypt hashes and the session is a signed, HttpOnly cookie.",
+  },
+  {
+    date: "2026-12-05",
+    title: "Supervision is asked for, not announced",
+    body:
+      "Adding someone you supervise now sends them a request instead of listing them. It appears under a notifications bell in the " +
+      "header, and the entry shows on both profiles only once they agree. Researchers are found by typing a name, institution or " +
+      "handle rather than scrolling a list of everyone registered.",
+  },
+  {
+    date: "2026-12-05",
+    title: "Publications have to be your own",
+    body:
+      "A paper added by DOI has to list you among its authors, checked against Crossref on the server as well as in the form. If you " +
+      "publish under another name — before a change of name, or in another spelling — you can add it to your profile and your earlier " +
+      "work is matched too.",
+  },
+  {
+    date: "2026-12-05",
+    title: "An interactive globe on the home page",
+    body:
+      "The opening of the site is now a globe you can take hold of and spin, with land drawn as a field of points and the horizon lit " +
+      "along the rim. It opens facing Britain. The page below it was rebuilt around it: how the site works, and what a study pays, in " +
+      "place of the old blocks of text.",
+  },
+  {
     date: "2026-11-07",
     title: "Status page, and social links in the footer",
     body: "This page. It checks the API live each time you open it, and lists what has shipped and what is coming. LinkedIn and X links added to the footer, along with cookie settings.",
@@ -46,9 +94,9 @@ export const UPCOMING = [
     body: "Taking the study budget up front, holding it, and paying each participant once they complete. Nothing is charged today: budgets are recorded but no money moves.",
   },
   {
-    id: "sign-in",
-    title: "Email and password sign-in",
-    body: "Signing in without a Microsoft or GitHub account.",
+    id: "sessions",
+    title: "Seeing where you're signed in",
+    body: "A list of the devices holding a session, and a way to end any of them without changing your password.",
   },
   {
     id: "messaging",

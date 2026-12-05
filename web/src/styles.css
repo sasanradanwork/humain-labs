@@ -510,7 +510,11 @@ header .btn-solid:hover{background:#fff;color:var(--navy)}
 .auth-switch{margin:0}
 
 /* ---- header initials, About page ---- */
-.who-name{display:inline-flex;align-items:center;gap:8px;cursor:default}
+/* It leads to your own account now, so it behaves like the link it is. */
+.who-name{display:inline-flex;align-items:center;gap:8px;cursor:pointer;border-radius:999px;
+  text-decoration:none;color:inherit;transition:opacity .15s ease}
+.who-name:hover{opacity:.82}
+.who-name:focus-visible{outline:2px solid #93A5FF;outline-offset:3px}
 .who-name .avatar{;background:var(--paper-2)}
 header .who-name .avatar{border-color:rgba(231,234,243,.35)}
 .about{max-width:1000px}
@@ -866,7 +870,8 @@ header nav a::after{background:#FFFFFF}
 .svc-head h2{font-size:1.05rem;margin:0}
 .svc-pill{flex:none;font-size:.76rem;font-weight:600;padding:.26rem .66rem;border-radius:8px;white-space:nowrap;background:var(--green-tint);color:var(--green)}
 .svc-pill.down{background:#FEE4E2;color:#B42318}
-.svc-pill.checking,.svc-pill.unknown{background:var(--paper-2);color:var(--ink-soft)}
+.svc-pill.checking,.svc-pill.unknown,.svc-pill.none{background:var(--wash-2);color:var(--ink-soft)}
+.svc-pill.unknown{background:var(--paper-2);color:var(--ink-soft)}
 :root[data-theme="dark"] .svc-pill.down{background:#41140F;color:#FDA29B}
 @media (prefers-color-scheme:dark){ :root:not([data-theme="light"]) .svc-pill.down{background:#41140F;color:#FDA29B} }
 
@@ -2076,3 +2081,39 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .hscroll svg{width:22px;height:22px;animation:hbob 2.6s ease-in-out infinite}
 @keyframes hbob{0%,100%{transform:translateY(-2px)}50%{transform:translateY(3px)}}
 @media (prefers-reduced-motion:reduce){ .hscroll svg{animation:none} }
+
+/* ---- notifications, and finding a person by typing -----------------------
+   The bell carries a count rather than a dot, because the first question anyone asks of a
+   notification is how many. The panel hangs off it and closes on a click away or Escape. */
+.bell-wrap{position:relative;display:inline-flex}
+.bell{position:relative;color:var(--ink-soft)}
+.bell.has{color:var(--blue)}
+.bell-count{position:absolute;top:-3px;right:-3px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;
+  background:var(--blue);color:#fff;font-size:.66rem;font-weight:600;line-height:17px;text-align:center}
+.bell-panel{position:absolute;top:calc(100% + 8px);right:0;z-index:60;width:min(340px,calc(100vw - 32px));
+  padding:14px;border-radius:14px;background:var(--card);box-shadow:0 18px 44px rgba(10,14,34,.22)}
+.bell-panel h2{margin:0 0 10px;font-size:1rem}
+.bell-none{margin:0}
+.bell-list{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.bell-list li{display:flex;gap:10px;align-items:flex-start}
+.bell-body{min-width:0;flex:1}
+.bell-body p{margin:0 0 2px;font-size:.9rem;line-height:1.45}
+.bell-actions{display:flex;gap:8px;margin-top:8px}
+.bell-actions .btn{padding:6px 12px;font-size:.84rem}
+.sup-state{color:var(--amber)}
+.sup-state.declined{color:var(--ink-soft)}
+
+.psearch{position:relative}
+.psearch-list{position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:40;list-style:none;margin:0;padding:6px;
+  border-radius:12px;background:var(--card);box-shadow:0 16px 40px rgba(10,14,34,.2);max-height:280px;overflow:auto}
+.psearch-list li{margin:0}
+.psearch-list button{display:flex;gap:10px;align-items:center;width:100%;padding:8px;border-radius:9px;
+  background:transparent;text-align:left;cursor:pointer}
+.psearch-list button.on{background:var(--wash)}
+.psearch-who{min-width:0;display:grid}
+.psearch-who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.psearch-none{padding:10px 8px;color:var(--ink-soft);font-size:.86rem}
+
+/* "or", with a rule either side, between the password form and the other ways in. */
+.auth-or{display:flex;align-items:center;gap:12px;margin:18px 0 14px;color:var(--ink-soft);font-size:.84rem}
+.auth-or::before,.auth-or::after{content:"";flex:1;height:1px;background:var(--wash-2)}
