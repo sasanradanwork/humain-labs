@@ -803,6 +803,35 @@ export function ResearcherPage({ id, own: ownPage = false, onVerify, onScholar }
 
   return (
     <div className="wrap">
+      {/* What is actually holding the profile back, said once, where it is noticed. A
+          profile set to public that nobody can find looks broken; the reason it is not
+          listed is a step the person still has to take, so it says which. */}
+      {own && !r.verified && (
+        <div className="notlisted">
+          <div>
+            <strong>Your profile isn't listed yet.</strong>
+            <p>
+              Verifying an institution email is what puts a researcher on the{" "}
+              <a href="#/researchers">Researchers</a> page and into the leaderboard, and it's needed before you can post a study
+              {r.visibility === "public" ? " — being set to public isn't enough on its own." : "."}
+            </p>
+          </div>
+          <button type="button" className="btn btn-solid" onClick={onVerify}>
+            Verify institution email
+          </button>
+        </div>
+      )}
+      {own && r.verified && !r.idVerified && (
+        <div className="notlisted quiet">
+          <div>
+            <strong>You're listed, and one step from posting studies.</strong>
+            <p>An identity check is the last thing needed before you can post one. Your profile is already on the Researchers page.</p>
+          </div>
+          <a className="btn" href="#/profile/edit">
+            Start the check
+          </a>
+        </div>
+      )}
       <div className={"ppt-row" + (own ? "" : " solo")}>
         {/* The identity, laid out like the data page of a passport: a ruled header, the
             portrait, labelled fields, then the document number along the bottom. */}

@@ -52,9 +52,16 @@ export function Researchers({ filters, setFilters }) {
           <h1>Researchers</h1>
           <p className="soft">
             {guest
-              ? "Researchers who have chosen to be listed publicly. Sign in as a researcher to see everyone."
+              ? "Researchers who have verified an institution email and chosen to be listed publicly. Sign in as a researcher to see everyone."
               : "Researchers across universities and countries. Open a card for their full profile, or see how the year is going on the leaderboard."}
           </p>
+          {/* Your own card is not in this list, which looks like a fault if nobody says so. */}
+          {AUTH.researcher && (
+            <p className="small soft" style={{ margin: "6px 0 0" }}>
+              Yours isn't here — it's under <a href="#/profile">Profile</a>.
+              {!AUTH.researcher.verified && " It won't be listed publicly until you verify your institution email."}
+            </p>
+          )}
         </div>
         <div className="intro-btns">
           <a className="btn" href="#/researchers/leaderboard">
@@ -1628,7 +1635,8 @@ export function ProfileEditor({ onVerify, onScholar, onRor, onDelete }) {
             <h2>Verification</h2>
             {isNew ? (
               <p className="hint" style={{ margin: 0 }}>
-                Once your profile is published you can verify your institution email to get the Verified badge.
+                Once your profile is published, verify your institution email. That's what puts you on the Researchers page and
+                into the leaderboard, and it's needed before you can post a study.
               </p>
             ) : p.verified ? (
               <>
@@ -1641,7 +1649,10 @@ export function ProfileEditor({ onVerify, onScholar, onRor, onDelete }) {
               </>
             ) : (
               <>
-                <p className="hint">Confirm an email address at your institution to get the Verified badge on your profile and studies.</p>
+                <p className="hint">
+                  This is what puts you on the Researchers page and into the leaderboard, and it's needed before you can post a
+                  study. Until it's done your profile isn't listed, whatever its visibility is set to.
+                </p>
                 <button type="button" className="btn btn-blue" onClick={onVerify}>
                   Verify institution email
                 </button>

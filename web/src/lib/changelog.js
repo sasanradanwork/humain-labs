@@ -4,6 +4,14 @@
 export const SHIPPED = [
   {
     date: "2026-12-05",
+    title: "A new profile now says why it isn't listed",
+    body:
+      "Being listed on the Researchers page has always needed a verified institution email \u2014 setting a profile to public was never " +
+      "enough on its own, and nothing said so. Your own profile now tells you what is holding it back and what verifying unlocks, and " +
+      "the directory says that your own card isn't in it because it lives under Profile.",
+  },
+  {
+    date: "2026-12-05",
     title: "Fixed: the institution search failed on the deployed site",
     body:
       "Looking an institution up asked for a helper that was never written. The preview supplies its own stand-in for the registry, " +
