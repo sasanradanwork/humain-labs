@@ -4,6 +4,15 @@
 export const SHIPPED = [
   {
     date: "2026-12-05",
+    title: "Sessions hold their ground, and a profile can only be your own",
+    body:
+      "Signing out now clears the page completely rather than tidying it up, so nothing of the account you just left can be left on " +
+      "screen for the next one. A session that is being used renews itself a week before it would run out, instead of ending mid-task, " +
+      "and a session the server no longer honours is cleared rather than carried about for a month. Saving a profile is now refused " +
+      "outright if the record it would land on belongs to another account, so a profile can only ever be your own.",
+  },
+  {
+    date: "2026-12-05",
     title: "A new profile now says why it isn't listed",
     body:
       "Being listed on the Researchers page has always needed a verified institution email \u2014 setting a profile to public was never " +

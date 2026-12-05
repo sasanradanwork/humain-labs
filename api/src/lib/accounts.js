@@ -109,7 +109,7 @@ function readSession(token, now = Date.now()) {
     return null;
   }
   if (!body || !body.u || !(body.x > now)) return null;
-  return { userId: accountUserId(body.u), provider: "password", details: body.e || "", sessions: body.v || 0, roles: ["authenticated"] };
+  return { userId: accountUserId(body.u), provider: "password", details: body.e || "", sessions: body.v || 0, expiresAt: body.x, roles: ["authenticated"] };
 }
 
 /**

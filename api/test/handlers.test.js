@@ -666,6 +666,102 @@ test("the API makes the containers it needs rather than assuming they are there"
   }
 });
 
+test("a profile can never be saved onto another account's record", async () => {
+  const repo = fresh();
+  const made = await verifiedProfile(repo, "u-owner", { name: "The Owner" });
+
+  // The lookup is by identity, and an empty identity matches nobody rather than everybody.
+  // The seeded profiles carry an empty userId, so a blank lookup would hand one over.
+  await repo.upsert("researchers", { ...made, userId: "" });
+  const blank = await H.me({ repo, principal: { userId: "", provider: "password", details: "x@y.z" } });
+  assert.equal(blank.json.researcher, null);
+  const alsoBlank = await H.me({ repo, principal: { provider: "password", details: "x@y.z" } });
+  assert.equal(alsoBlank.json.researcher, null);
+
+  // Two people registering one after the other keep their own records.
+  await H.putProfile({ repo, principal: user("u-one"), body: profile({ name: "One", handle: "one" }) });
+  await H.putProfile({ repo, principal: user("u-two"), body: profile({ name: "Two", handle: "two" }) });
+  const one = await H.me({ repo, principal: user("u-one") });
+  const two = await H.me({ repo, principal: user("u-two") });
+  assert.equal(one.json.researcher.name, "One");
+  assert.equal(two.json.researcher.name, "Two");
+  assert.notEqual(one.json.researcher.id, two.json.researcher.id);
+
+  // Editing again stays on your own record, and keeps what was already on it.
+  await H.putProfile({ repo, principal: user("u-one"), body: profile({ name: "One Edited", handle: "one" }) });
+  assert.equal((await H.me({ repo, principal: user("u-one") })).json.researcher.name, "One Edited");
+  assert.equal((await H.me({ repo, principal: user("u-two") })).json.researcher.name, "Two");
+});
+
+test("a session in use keeps going rather than running out mid-task", async () => {
+  process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
+  const A = require("../src/lib/accounts");
+  const repo = fresh();
+  const t0 = Date.parse("2026-12-05T10:00:00Z");
+  await H.registerAccount({ repo, body: { email: "slide@example.com", password: "a long enough one", name: "Slide" }, now: t0 });
+  const signedIn = await H.signInAccount({ repo, body: { email: "slide@example.com", password: "a long enough one" }, now: t0 });
+  const first = A.readSession(signedIn.cookie.split(";")[0].split("=")[1], t0);
+
+  // A fresh session is not reissued on every page load; there is nothing to gain.
+  assert.equal((await H.me({ repo, principal: first })).cookie, undefined);
+
+  // Once a good part of its life has gone, using the site renews it.
+  const late = { ...first, expiresAt: t0 + 2 * 86400000 };
+  const renewed = await H.me({ repo, principal: late });
+  assert.ok(renewed.cookie, "a session near its end should come back refreshed");
+  const next = A.readSession(renewed.cookie.split(";")[0].split("=")[1], t0);
+  assert.ok(next.expiresAt > late.expiresAt, "and with longer to run than before");
+  assert.equal(next.userId, first.userId);
+  assert.equal(next.sessions, first.sessions);
+
+  // A Microsoft or GitHub session is the platform's to renew, not ours.
+  assert.equal((await H.me({ repo, principal: user("gh-1") })).cookie, undefined);
+});
+
+test("a cookie the server won't honour is reported so it can be cleared", () => {
+  process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
+  const A = require("../src/lib/accounts");
+  const { deadSession } = require("../src/lib/auth");
+  const good = A.signSession({ id: "acct-1", email: "k@example.com" });
+
+  // Nothing sent, nobody signed in: there is no cookie to clear.
+  assert.equal(deadSession({ cookie: "" }, null), false);
+  assert.equal(deadSession({}, null), false);
+
+  // A working session is left alone.
+  const headers = { cookie: `${A.COOKIE}=${good}` };
+  assert.equal(deadSession(headers, getPrincipal(headers)), false);
+
+  // A forged, run-out, or differently-signed cookie signs nobody in. Without this it
+  // would go back up with every call for the month it was given, and the person would
+  // see a site that looks signed out while the browser keeps carrying a dead ticket.
+  for (const token of ["bogus.signature", "", `${good}x`, "not-even-two-parts"]) {
+    const h = { cookie: `${A.COOKIE}=${token}` };
+    const who = getPrincipal(h);
+    if (token === "") continue; // an already-cleared cookie carries no value
+    assert.equal(who, null, `${token} should sign nobody in`);
+    assert.equal(deadSession(h, who), true, `${token} should be reported as dead`);
+  }
+
+  // A provider session alongside a stale cookie is still a signed-in caller, so the
+  // cookie is not the server's to clear out from under them.
+  const both = { "x-ms-client-principal": Buffer.from(JSON.stringify({ userId: "gh-9" })).toString("base64"), cookie: `${A.COOKIE}=bogus.signature` };
+  assert.equal(deadSession(both, getPrincipal(both)), false);
+});
+
+test("both servers clear a session they have stopped honouring", () => {
+  // The clearing lives in the request wrapper rather than in a handler, so it is easy
+  // for one server to grow it and the other not to. Checked as text because starting
+  // Azure Functions and the preview server for one line each is not worth it.
+  const fs = require("node:fs");
+  for (const f of ["../src/index.js", "../scripts/dev-server.js"]) {
+    const src = fs.readFileSync(path.join(__dirname, f), "utf8");
+    assert.match(src, /deadSession\(/, `${f} should notice a cookie that signs nobody in`);
+    assert.match(src, /sessionIsLive\(/, `${f} should check the session against the account`);
+    assert.match(src, /sessionCookie\(""\)/, `${f} should clear a spent session`);
+  }
+});
+
 test("an account stops answering after a run of wrong passwords", async () => {
   process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
   const repo = fresh();

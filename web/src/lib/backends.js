@@ -863,8 +863,11 @@ function azureBackend() {
         try {
           await api("POST", "auth/signout");
         } catch (e) {}
-        location.hash = to || "#/";
-        await self.init();
+        // A full load, exactly as signing out of Microsoft or GitHub causes. Clearing the
+        // session in place would leave every cache and every mounted component holding
+        // the last person's data, ready to show it to the next one.
+        location.replace(location.pathname + (to || "#/"));
+        location.reload();
         return;
       }
       location.href = "/.auth/logout?post_logout_redirect_uri=" + encodeURIComponent("/" + (to || location.hash));

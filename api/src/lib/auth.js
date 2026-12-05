@@ -30,4 +30,19 @@ function getPrincipal(headers) {
   }
   return readSession(tokenFromCookies(head(h, "cookie")));
 }
-module.exports = { getPrincipal };
+
+/**
+ * Was a session cookie sent that is signing nobody in?
+ *
+ * A cookie the server will not honour — run out, signed with a secret that has since
+ * changed, or simply wrong — otherwise goes back up with every call for the rest of the
+ * month it was given. Nothing breaks, but the browser is carrying a dead ticket, and the
+ * next odd symptom is hard to read because it looks like a session that comes and goes.
+ * Saying so here lets whichever server is answering clear it once and be done.
+ */
+function deadSession(headers, principal) {
+  if (principal) return false;
+  return !!tokenFromCookies(head(headers || {}, "cookie"));
+}
+
+module.exports = { deadSession, getPrincipal };

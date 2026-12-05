@@ -26,9 +26,18 @@ function needUser(principal) {
   if (!principal) throw new HttpError(401, "Sign in to do this.");
   return principal;
 }
+/**
+ * The profile belonging to whoever is calling, and nobody else's.
+ *
+ * The empty check is not paranoia about this code: it is about the query. A lookup by a
+ * blank or missing value would match every record that also has one — the seeded profiles
+ * carry an empty userId — and the caller would be handed a stranger's profile to edit.
+ * Refusing to look at all is the only safe answer to "who is nobody?".
+ */
 async function myResearcher(repo, principal) {
-  if (!principal) return null;
+  if (!principal || !principal.userId) return null;
   const [r] = await repo.where("researchers", "userId", principal.userId);
+  if (r && r.userId !== principal.userId) return null;
   return r || null;
 }
 async function needResearcher(repo, principal) {
@@ -191,6 +200,24 @@ async function network({ repo, principal, now = Date.now() }) {
   });
 }
 
+/**
+ * Every answer the API gives can carry a fresh cookie, so a session in daily use never
+ * runs out mid-task. Without this the clock starts at sign-in and does not stop: someone
+ * who uses the site every day would still be thrown out thirty days later, in the middle
+ * of whatever they were doing, with no way to tell why.
+ *
+ * It is reissued only when a reasonable part of the life has passed, so an ordinary page
+ * load does not set a cookie it did not need to.
+ */
+const RENEW_AFTER_DAYS = 7;
+function renewal(principal, now = Date.now()) {
+  if (!principal || principal.provider !== "password" || !principal.expiresAt) return undefined;
+  const left = principal.expiresAt - now;
+  if (left > (A.SESSION_DAYS - RENEW_AFTER_DAYS) * 86400000) return undefined;
+  const token = A.signSession({ id: A.accountIdFrom(principal.userId), email: principal.details, sessions: principal.sessions || 0 }, now);
+  return token ? A.sessionCookie(token) : undefined;
+}
+
 async function me({ repo, principal }) {
   if (!principal) return ok({ user: null, researcher: null, participant: null, stats: null });
   const r = await myResearcher(repo, principal);
@@ -198,14 +225,16 @@ async function me({ repo, principal }) {
   const stats = p ? participantStats(await repo.where("applications", "userId", principal.userId)) : null;
   // Someone who registered with an email address gave their name at the same time, and
   // the profile form should start from it rather than from their email address.
-  const account = principal.provider === "password" ? await repo.get("accounts", String(principal.userId).replace(/^pw:/, "")) : null;
-  return ok({
+  const account = principal.provider === "password" ? await repo.get("accounts", A.accountIdFrom(principal.userId)) : null;
+  const res = ok({
     user: { name: principal.details, provider: principal.provider, displayName: (account && account.name) || "" },
     // Their own copy keeps the other names, because the profile form has to show them.
     researcher: r ? { ...publicResearcher(r), alsoKnownAs: r.alsoKnownAs || [], supervising: r.supervising || [] } : null,
     participant: p ? publicParticipant(p) : null,
     stats,
   });
+  const fresh = renewal(principal);
+  return fresh ? { ...res, cookie: fresh } : res;
 }
 
 
@@ -683,6 +712,10 @@ async function putProfile({ repo, principal, body, screen, crossref = lookupDoi 
     publicId = newResearcherId();
     for (let i = 0; i < 5 && (await repo.where("researchers", "publicId", publicId)).length; i++) publicId = newResearcherId();
   }
+  // A profile is only ever written over one that is already this account's. Without this
+  // the merge below would quietly fold somebody else's record into theirs.
+  if (existing && existing.userId !== principal.userId)
+    throw new HttpError(409, "That profile belongs to another account. Sign out and back in, then try again.");
   const doc = setReview({ ...(existing || {}), ...p, publicId, id: existing?.id || newId(), userId: principal.userId, createdAt: existing?.createdAt || today(), updatedAt: today() }, review);
   // Verification vouches for a specific institution, so it lapses if the institution changes.
   if (existing?.verified && existing.institution !== p.institution) delete doc.verified;

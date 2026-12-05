@@ -1,7 +1,7 @@
 "use strict";
 const { app } = require("@azure/functions");
-const { getPrincipal } = require("./lib/auth");
-const { sessionIsLive } = require("./lib/accounts");
+const { deadSession, getPrincipal } = require("./lib/auth");
+const { sessionCookie, sessionIsLive } = require("./lib/accounts");
 const { cosmosRepo } = require("./lib/repo");
 const { acsMailer } = require("./lib/mailer");
 const { HttpError } = require("./lib/validate");
@@ -30,11 +30,19 @@ function route(name, methods, path, handler) {
         // A token says who someone was; the account says whether that still holds. A
         // password change or a reset raises the account's session generation, and a
         // cookie from before it stops counting here.
-        if (principal && !(await sessionIsLive(repo, principal))) principal = null;
+        // A cookie that signs nobody in counts as spent too, so it is cleared rather
+        // than sent back up on every call until it finally runs out.
+        let spent = deadSession(request.headers, principal);
+        if (principal && !(await sessionIsLive(repo, principal))) {
+          principal = null;
+          spent = true;
+        }
         const res = await handler({ repo, principal, params: request.params, query: request.query.get("q"), body, mailer: getMailer() });
-        // Signing in and out is the only thing that sets a cookie, and it sets exactly one.
-        const headers = { "Cache-Control": "no-store", ...(res.cookie ? { "Set-Cookie": res.cookie } : {}) };
-        return { status: res.status, jsonBody: res.json, headers };
+        // One cookie at most: the one a handler set, or the clearing of a session this
+        // server has stopped honouring. Leaving a dead cookie in place would have the
+        // browser send it on every request for a month, each time to be ignored.
+        const cookie = res.cookie || (spent ? sessionCookie("") : null);
+        return { status: res.status, jsonBody: res.json, headers: { "Cache-Control": "no-store", ...(cookie ? { "Set-Cookie": cookie } : {}) } };
       } catch (e) {
         if (e instanceof HttpError) return { status: e.status, jsonBody: { error: e.message } };
         context.error(e);
