@@ -93,6 +93,9 @@ export default function App() {
   }, [toast]);
 
   const closeModal = useCallback(() => setModal(null), []);
+  // Anything that needs a yes before it happens asks through here, so a component deep
+  // in a page can put the same question up without a handler threaded down to it.
+  const confirm = useCallback((opts) => setModal({ kind: "confirm", ...opts }), []);
   const openAuth = (mode) => {
     setMenuOpen(false);
     setAfterAuth({ hash: location.hash || "#/" });
@@ -185,7 +188,7 @@ export default function App() {
   const showSetupBanner =
     !!backend && !!AUTH.user && !AUTH.researcher && !AUTH.participant && !bannerGone && ["home", "studies", "reach", "mine"].includes(route.page);
 
-  const ui = useMemo(() => ({ backend, toast, closeModal }), [backend, toast, closeModal]);
+  const ui = useMemo(() => ({ backend, toast, closeModal, confirm }), [backend, toast, closeModal, confirm]);
   const navPage = route.page;
 
   let body = null;

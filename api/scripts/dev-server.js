@@ -78,7 +78,7 @@ const routes = [
   ["POST", /^roadmap\/([^/]+)\/vote$/, H.roadmapVote],
   ["GET", /^public$/, H.publicData], ["GET", /^network$/, H.network],
   ["GET", /^ror$/, H.rorSearch], ["POST", /^profile\/scholar$/, H.fetchScholar], ["POST", /^verification\/start$/, H.verifyStart], ["POST", /^verification\/confirm$/, H.verifyConfirm], ["GET", /^me$/, H.me], ["PUT", /^profile$/, H.putProfile],
-  ["POST", /^auth\/register$/, H.registerAccount], ["POST", /^auth\/signin$/, H.signInAccount], ["POST", /^auth\/signout$/, H.signOutAccount], ["POST", /^auth\/password$/, H.changePassword],
+  ["POST", /^auth\/register$/, H.registerAccount], ["POST", /^auth\/signin$/, H.signInAccount], ["POST", /^auth\/signout$/, H.signOutAccount], ["POST", /^auth\/password$/, H.changePassword], ["DELETE", /^account$/, H.deleteAccount],
   ["POST", /^auth\/reset$/, H.resetStart], ["POST", /^auth\/reset\/confirm$/, H.resetConfirm],
   ["POST", /^groups$/, H.createGroup], ["PUT", /^groups\/([^/]+)$/, H.updateGroup], ["DELETE", /^groups\/([^/]+)$/, H.deleteGroup],
   ["POST", /^studies$/, H.createStudy], ["PUT", /^studies\/([^/]+)$/, H.updateStudy], ["DELETE", /^studies\/([^/]+)$/, H.deleteStudy],

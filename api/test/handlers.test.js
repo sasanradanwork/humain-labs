@@ -1926,3 +1926,110 @@ test("citation counts are fetched in batches, and a DOI list longer than one bat
   assert.equal(calls.length, 1);
   assert.match(calls[0], /rows=2/);
 });
+
+test("deleting what you have frees your email address to register with again", async () => {
+  process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
+  const A = require("../src/lib/accounts");
+  const email = "sradan@arden.ac.uk";
+  const pw = "a long enough one";
+  const signIn = async (repo) => A.readSession((await H.signInAccount({ repo, body: { email, password: pw } })).cookie.split(";")[0].split("=")[1]);
+  // The account is stored under a hash of the address, not the address itself, so the
+  // id has to come from the session rather than be guessed at.
+  const accountDoc = (repo, me) => repo.get("accounts", A.accountIdFrom(me.userId));
+
+  // Register, set a profile up, then delete the profile — which is what the screen
+  // promises can be followed by registering again with the same address.
+  const repo = fresh();
+  await H.registerAccount({ repo, body: { email, password: pw, name: "S Radan" } });
+  const me = await signIn(repo);
+  assert.ok(await accountDoc(repo, me), "the login should exist to begin with");
+  await H.putProfile({ repo, principal: me, body: profile({ name: "S Radan", handle: "sradan", email }) });
+  assert.equal((await H.deleteResearcherProfile({ repo, principal: me })).json.deleted, true);
+
+  // The account went with it, so the address is free. Before this fix the profile was
+  // gone but the login stayed, and registering again was refused by a record with
+  // nothing attached to it — leaving the person unable to use their own address.
+  assert.ok(!(await accountDoc(repo, me)), "the login should have gone with the profile");
+  assert.equal((await H.registerAccount({ repo, body: { email, password: pw, name: "S Radan" } })).status, 201);
+
+  // Same on the participant side.
+  const repo2 = fresh();
+  await H.registerAccount({ repo: repo2, body: { email, password: pw, name: "S Radan" } });
+  const p = await signIn(repo2);
+  await H.putParticipant({ repo: repo2, principal: p, body: { name: "S Radan", email, age: 30, country: "United Kingdom" } });
+  await H.deleteParticipant({ repo: repo2, principal: p });
+  assert.ok(!(await accountDoc(repo2, p)), "the login should have gone with the participant profile");
+  assert.equal((await H.registerAccount({ repo: repo2, body: { email, password: pw, name: "S Radan" } })).status, 201);
+});
+
+test("an account with the other kind of profile still on it is not closed behind their back", async () => {
+  process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
+  const A = require("../src/lib/accounts");
+  const repo = fresh();
+  const email = "both@arden.ac.uk";
+  const pw = "a long enough one";
+  await H.registerAccount({ repo, body: { email, password: pw, name: "Both Sides" } });
+  const me = A.readSession((await H.signInAccount({ repo, body: { email, password: pw } })).cookie.split(";")[0].split("=")[1]);
+  const id = A.accountIdFrom(me.userId);
+
+  // A researcher profile is refused a participant one, but not the other way about, so
+  // this order gets both onto one account. Deleting one of them should not take away
+  // the other's applications along with the login they both sign in with.
+  await H.putParticipant({ repo, principal: me, body: { name: "Both Sides", email, age: 30, country: "United Kingdom" } });
+  await H.putProfile({ repo, principal: me, body: profile({ name: "Both Sides", handle: "bothsides", email }) });
+
+  await H.deleteResearcherProfile({ repo, principal: me });
+  assert.ok(await repo.get("accounts", id), "the login should survive while another profile is on it");
+  assert.ok((await H.me({ repo, principal: me })).json.participant, "and that profile should still be reachable");
+
+  // Once that is gone too, the login goes.
+  await H.deleteParticipant({ repo, principal: me });
+  assert.ok(!(await repo.get("accounts", id)), "the login should be gone");
+});
+
+test("closing an account removes everything held under it", async () => {
+  process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
+  const A = require("../src/lib/accounts");
+  const repo = fresh();
+  const email = "quits@arden.ac.uk";
+  const pw = "a long enough one";
+  const signIn = async () => A.readSession((await H.signInAccount({ repo, body: { email, password: pw } })).cookie.split(";")[0].split("=")[1]);
+
+  // A login with nothing on it — somebody who registered and never finished, or who
+  // deleted a profile before deletions took the account with them. This is the only way
+  // out of that for them: without it the address is theirs and unusable.
+  await H.registerAccount({ repo, body: { email, password: pw, name: "Quits" } });
+  let me = await signIn();
+  const id = A.accountIdFrom(me.userId);
+  assert.ok(await repo.get("accounts", id));
+  assert.equal((await H.deleteAccount({ repo, principal: me })).json.deleted, true);
+  assert.ok(!(await repo.get("accounts", id)), "closing it should remove the login");
+  assert.equal((await H.registerAccount({ repo, body: { email, password: pw, name: "Quits" } })).status, 201);
+
+  // With a profile on it, closing goes through the same deletion the profile screen
+  // uses, so nothing is left behind and nothing skips that handler's care.
+  me = await signIn();
+  await H.putProfile({ repo, principal: me, body: profile({ name: "Quits", handle: "quits", email }) });
+  await H.deleteAccount({ repo, principal: me });
+  assert.equal((await H.me({ repo, principal: me })).json.researcher, null);
+  assert.ok(!(await repo.get("accounts", A.accountIdFrom(me.userId))), "and the login with it");
+
+  // A group other people are in cannot be left without a lead, so closing stops for the
+  // same reason deleting the profile does rather than quietly stranding it.
+  await H.registerAccount({ repo, body: { email, password: pw, name: "Quits" } });
+  me = await signIn();
+  const prof = await H.putProfile({ repo, principal: me, body: profile({ name: "Quits", handle: "quits2", email }) });
+  await repo.upsert("researchers", { ...(await repo.get("researchers", prof.json.id)), verified: { method: "institution-email", domain: "arden.ac.uk", at: "2026-09-01" }, idVerified: { at: "2026-09-02" } });
+  const other = await verifiedProfile(repo, "u-member");
+  const g = await H.createGroup({ repo, principal: me, body: { name: "Quits Lab", institution: "Arden", country: "United Kingdom", field: "Computer science", email: "lab@arden.ac.uk", summary: "A lab.", about: "We study things at a lab." } });
+  await H.updateGroup({ repo, principal: me, params: { id: g.json.id }, body: { ...g.json, members: [{ researcherId: other.id, role: "Member" }] } });
+  const stuck = await run(H.deleteAccount, { repo, principal: me });
+  assert.equal(stuck.status, 409);
+  assert.ok(await repo.get("accounts", A.accountIdFrom(me.userId)), "and the login stays while it is refused");
+
+  // A Microsoft or GitHub identity is the provider's, so there is nothing here to close
+  // and saying so beats removing a profile and calling it done.
+  const refused = await run(H.deleteAccount, { repo, principal: user("gh-1") });
+  assert.equal(refused.status, 409);
+  assert.match(refused.json.error, /Microsoft or GitHub/);
+});

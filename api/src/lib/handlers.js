@@ -289,7 +289,10 @@ async function registerAccount({ repo, body, now = Date.now() }) {
   const password = passwordRules(b.password);
   const name = V.str(b.name, "Full name", { required: true, max: 120 });
   const id = accountKey(email);
-  if (await repo.get("accounts", id)) throw bad("There's already an account with that email address. Sign in instead, or use a different address.");
+  // Says what to do about it, rather than only that it happened: somebody who deleted a
+  // profile and came back to register again needs to know the way through.
+  if (await repo.get("accounts", id))
+    throw bad("There's already an account with that email address. Sign in instead — to start again with this address, sign in and close the account first — or register with a different one.");
   const doc = { id, email, name, password: A.hashPassword(password), createdAt: today(now) };
   await repo.upsert("accounts", doc);
   return { status: 201, json: { user: { name: email, provider: "password" } }, cookie: A.sessionCookie(A.signSession({ id, email, sessions: 0 }, now)) };
@@ -1274,6 +1277,54 @@ async function deleteParticipant({ repo, principal }) {
   for (const a of await repo.where("applications", "userId", principal.userId)) await repo.remove("applications", a.id, a.studyId);
   await repo.remove("participants", participantId(principal.userId));
   await forgetVotes(repo, principal);
+  await forgetAccount(repo, principal);
+  return ok({ deleted: true });
+}
+
+/**
+ * Once nothing of theirs is left, the login goes with it.
+ *
+ * Both deletion screens promise the person can register again with the same address, and
+ * the account record is what that promise runs into: the profile goes, the email stays
+ * taken, and registering again is refused by an account nothing is attached to any more.
+ *
+ * An account that still has the other kind of profile on it is left alone, because the
+ * person has not finished with it — deleting a researcher profile is not a reason to
+ * take away a participant's applications. A Microsoft or GitHub sign-in has no record
+ * here to remove; their identity is the provider's, and deleting it is not ours to do.
+ */
+async function forgetAccount(repo, principal) {
+  if (!principal || principal.provider !== "password") return;
+  const id = A.accountIdFrom(principal.userId);
+  if (!id) return;
+  const [researcher] = await repo.where("researchers", "userId", principal.userId);
+  if (researcher) return;
+  if (await repo.get("participants", participantId(principal.userId))) return;
+  await repo.remove("accounts", id);
+}
+
+/**
+ * Closing an account outright, for somebody who has no profile to delete.
+ *
+ * The profile screens are the usual way out, and they now take the login with them. This
+ * is for the case they leave behind: a sign-in with nothing attached to it, either
+ * because the person never finished setting a profile up or because they deleted one
+ * before the deletion took the account too. Without this they cannot register again with
+ * their own address and cannot clear it themselves either.
+ *
+ * Anything of theirs is removed first, through the same handlers the profile screens use,
+ * so the care those take — groups passed on, endorsements withdrawn, applications closed
+ * — is not quietly skipped by going out through a different door.
+ */
+async function deleteAccount({ repo, principal }) {
+  needUser(principal);
+  if (principal.provider !== "password")
+    throw new HttpError(409, "This account signs in through Microsoft or GitHub, so there's nothing here to close. Delete your profile, and remove our access from your provider.");
+  const [researcher] = await repo.where("researchers", "userId", principal.userId);
+  if (researcher) await deleteResearcherProfile({ repo, principal });
+  if (await repo.get("participants", participantId(principal.userId))) await deleteParticipant({ repo, principal });
+  await forgetVotes(repo, principal);
+  await repo.remove("accounts", A.accountIdFrom(principal.userId));
   return ok({ deleted: true });
 }
 
@@ -1405,8 +1456,10 @@ async function deleteResearcherProfile({ repo, principal }) {
   await repo.remove("photos", me.id, me.id);
   await repo.remove("researchers", me.id);
   // Deleting the profile ends the session, so the roadmap votes go with it rather than
-  // sitting against an account the person has walked away from.
+  // sitting against an account the person has walked away from. The login goes too,
+  // which is what makes "you can register again" true.
   await forgetVotes(repo, principal);
+  await forgetAccount(repo, principal);
   return ok({ deleted: true });
 }
 
@@ -1676,6 +1729,6 @@ module.exports = {
   createStudy, updateStudy, deleteStudy, studyApplicants, apply, myApplications, canEditGroup,
   health, statusData, roadmap, roadmapVote, endorseResearcher, resolveDoi, respondSupervision,
   registerAccount, signInAccount, signOutAccount, changePassword, resetStart, resetConfirm, putParticipant, withdrawApplication, rateApplication, advanceApplication, rejectApplication,
-  participantEmailStart, participantEmailConfirm, deleteParticipant, deleteResearcherProfile,
+  participantEmailStart, participantEmailConfirm, deleteParticipant, deleteResearcherProfile, deleteAccount,
   putPhoto, deletePhoto, getPhoto,
 };

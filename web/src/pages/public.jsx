@@ -7,7 +7,7 @@ import { Globe } from "../components/globe.jsx";
 import { StudyAction, StudyCard, Toolbar, studyTrend, ApplicationStages } from "../components/cards.jsx";
 import { AUTH, S, byId, role, setIntent, studyGroupName, studyVerified } from "../lib/store.js";
 import { MIN_PASSWORD } from "../lib/password.js";
-import { ChangePassword } from "../components/account.jsx";
+import { ChangePassword, CloseAccount } from "../components/account.jsx";
 import { countryInfo, fmtDate, isOpen, matches, plural, today, uniq } from "../lib/util.js";
 import { HlgBadge } from "../components/hlg.jsx";
 import { Field, Form, SubmitButton, navigate, reducedMotion, replaceRoute, useRoute, useUI } from "../lib/ui.jsx";
@@ -1095,6 +1095,7 @@ export function Auth({ route, afterAuth, setAfterAuth }) {
             {/* The account, as opposed to the profile: this is where someone comes
                 looking for it, having arrived on the sign-in page already signed in. */}
             <ChangePassword />
+            <CloseAccount />
           </div>
         </div>
       </div>

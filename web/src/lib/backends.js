@@ -70,6 +70,18 @@ function docBackend(store, kind) {
   const mine = () => (session ? S.researchers.find((r) => r.userId === session.userId) || null : null);
   const myParticipant = () => (session ? S.participants.find((p) => p.userId === session.userId) || null : null);
   let pendingParticipant = null;
+  /**
+   * Mirrors forgetAccount on the server: once no profile of theirs is left, the stored
+   * login goes too, so the address is free to register again as the deletion screens
+   * promise. An account that still has the other kind of profile on it is left alone.
+   */
+  const forgetAccount = async () => {
+    if (!session || !session.email) return;
+    const id = String(session.email).toLowerCase();
+    if (!S.accounts.some((a) => a.id === id)) return;
+    if (mine() || myParticipant()) return;
+    await store.del("accounts", id);
+  };
   const needResearcher = () => {
     if (!session) throw new UserError("Sign in to do this.");
     const r = mine();
@@ -137,7 +149,7 @@ function docBackend(store, kind) {
       const problem = checkPassword(password);
       if (problem) throw new UserError(problem);
       if (S.accounts.some((a) => a.id === addr))
-        throw new UserError("There's already an account with that email address. Sign in instead, or use a different address.");
+        throw new UserError("There's already an account with that email address. Sign in instead — to start again with this address, sign in and close the account first — or register with a different one.");
       await store.put("accounts", { id: addr, email: addr, name: String(name || "").trim(), password: await hashPassword(password), createdAt: today() });
       startSession(name, addr);
     },
@@ -514,6 +526,7 @@ function docBackend(store, kind) {
       const part = myParticipant();
       for (const a of S.applications.filter((x) => x.userId === session.userId)) await store.del("applications", a.id);
       if (part) await store.del("participants", part.id);
+      await forgetAccount();
     },
     async savePhoto(dataUri) {
       const me = needResearcher();
@@ -584,6 +597,13 @@ function docBackend(store, kind) {
         if (Object.keys(patch).length) await store.put("researchers", { ...other, ...patch });
       }
       await store.del("researchers", me.id);
+      await forgetAccount();
+    },
+    async deleteAccount() {
+      if (!session) throw new UserError("Sign in to do this.");
+      if (mine()) await self.deleteProfile();
+      if (myParticipant()) await self.deleteParticipant();
+      await forgetAccount();
     },
     async apply(a) {
       if (!session) throw new UserError("Sign in to apply.");
@@ -882,6 +902,9 @@ function azureBackend() {
     },
     async changePassword({ current, password }) {
       await api("POST", "auth/password", { current, password });
+    },
+    async deleteAccount() {
+      await api("DELETE", "account");
     },
     /** What this deployment can do, so a form can say so before it is filled in. */
     async features() {

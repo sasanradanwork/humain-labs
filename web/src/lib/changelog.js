@@ -4,6 +4,16 @@
 export const SHIPPED = [
   {
     date: "2026-12-05",
+    title: "Fixed: a deleted profile left its email address taken",
+    body:
+      "Deleting a profile removed the profile but not the sign-in behind it, so the address stayed claimed by an account with nothing " +
+      "on it — and registering again with your own address was refused. Deleting a profile now closes the login with it, which is " +
+      "what the warning always said would happen. There's also a Close account button on the account card, reachable by clicking " +
+      "your name in the header, for a sign-in with nothing on it: one that never got as far as a profile, or one left behind by this. " +
+      "An account that still has another profile on it is left alone.",
+  },
+  {
+    date: "2026-12-05",
     title: "Sessions hold their ground, and a profile can only be your own",
     body:
       "Signing out now clears the page completely rather than tidying it up, so nothing of the account you just left can be left on " +

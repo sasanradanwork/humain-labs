@@ -66,6 +66,7 @@ route("authRegister", ["POST"], "auth/register", H.registerAccount);
 route("authSignIn", ["POST"], "auth/signin", H.signInAccount);
 route("authSignOut", ["POST"], "auth/signout", H.signOutAccount);
 route("authPassword", ["POST"], "auth/password", H.changePassword);
+route("authAccount", ["DELETE"], "account", H.deleteAccount);
 route("authResetStart", ["POST"], "auth/reset", H.resetStart);
 route("authResetConfirm", ["POST"], "auth/reset/confirm", H.resetConfirm);
 route("me", ["GET"], "me", H.me);
