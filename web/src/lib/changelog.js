@@ -4,6 +4,14 @@
 export const SHIPPED = [
   {
     date: "2026-12-05",
+    title: "Fixed: registering with a password was turned away",
+    body:
+      "The host was set to require a Microsoft or GitHub session on every API call, so a request to register with an email address " +
+      "was refused before it reached us \u2014 and the page, having no answer of ours to show, said \"sign in to do this\". The API " +
+      "checks each request itself, on both kinds of session, so that gate is gone. A test now holds every endpoint to that.",
+  },
+  {
+    date: "2026-12-05",
     title: "Changing your password, and knowing when we can't email you",
     body:
       "There's a Change password section on your details or profile page, and on the account card, reachable by clicking your name " +

@@ -427,6 +427,56 @@ test("registering and signing in with an email address and a password", async ()
   assert.equal(viaGithub.status, 400);
 });
 
+test("every endpoint guards itself, because the platform no longer does", () => {
+  // The hosting platform used to require a Microsoft or GitHub session on /api/*. It
+  // cannot see a password session, so that gate would have locked those accounts out of
+  // the whole API — it is gone, and every handler answers for itself instead. This test is
+  // what keeps that true: a new endpoint that checks nobody fails here rather than in
+  // production.
+  const src = fs.readFileSync(path.join(__dirname, "../src/lib/handlers.js"), "utf8");
+  const config = JSON.parse(fs.readFileSync(path.join(__dirname, "../../web/public/staticwebapp.config.json"), "utf8"));
+  const api = config.routes.find((r) => r.route === "/api/*");
+  assert.deepEqual(api && api.allowedRoles, ["anonymous"], "/api/* must reach the API for password sessions to work");
+
+  // Endpoints that are meant to answer anyone, and why.
+  const open = {
+    health: "says what the deployment can do, in booleans",
+    statusData: "the public status page",
+    roadmap: "public vote counts",
+    publicData: "the public study and researcher lists",
+    getPhoto: "checks the profile's own visibility",
+    registerAccount: "you cannot be signed in to register",
+    signInAccount: "nor to sign in",
+    signOutAccount: "signing out needs nothing",
+    resetStart: "a forgotten password means no session",
+    resetConfirm: "likewise",
+    identityEvent: "the identity provider's webhook, checked by signature",
+    idWebhook: "the identity provider's webhook, checked by signature",
+  };
+
+  const starts = [...src.matchAll(/^(?:async )?function ([A-Za-z0-9_]+)\s*\(/gm)].map((m) => [m[1], m.index]);
+  const body = (name) => {
+    const i = starts.findIndex((x) => x[0] === name);
+    if (i < 0) return "";
+    return src.slice(starts[i][1], i + 1 < starts.length ? starts[i + 1][1] : src.length);
+  };
+  const routed = new Set([...fs.readFileSync(path.join(__dirname, "../src/index.js"), "utf8").matchAll(/H\.([A-Za-z0-9_]+)/g)].map((m) => m[1]));
+  assert.ok(routed.size > 30, "the route list should have been read");
+
+  const unguarded = [];
+  for (const name of routed) {
+    if (open[name]) continue;
+    const b = body(name);
+    if (!/needUser\(|needResearcher\(|needParticipant\(|ownApplication\(|voterKey\(|principal\.userId/.test(b)) unguarded.push(name);
+  }
+  assert.deepEqual(unguarded, [], "these endpoints check nobody: " + unguarded.join(", "));
+
+  // The dev server mirrors the same routes, so the preview and the deployment agree.
+  const dev = fs.readFileSync(path.join(__dirname, "../scripts/dev-server.js"), "utf8");
+  for (const name of ["registerAccount", "signInAccount", "resetStart", "resetConfirm", "respondSupervision"])
+    assert.ok(dev.includes("H." + name), name + " is missing from the preview server");
+});
+
 test("the API says what this deployment can do, without saying how", async () => {
   process.env.AUTH_SECRET = "test-secret-at-least-16-chars";
   process.env.DEV_SHOW_CODES = "1";

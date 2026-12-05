@@ -4,51 +4,9 @@
   },
   "routes": [
     {
-      "route": "/api/health",
-      "allowedRoles": [
-        "anonymous"
-      ]
-    },
-    {
-      "route": "/api/status",
-      "allowedRoles": [
-        "anonymous"
-      ]
-    },
-    {
-      "route": "/api/roadmap*",
-      "allowedRoles": [
-        "anonymous"
-      ]
-    },
-    {
-      "route": "/api/public",
-      "allowedRoles": [
-        "anonymous"
-      ]
-    },
-    {
-      "route": "/api/photos/*",
-      "allowedRoles": [
-        "anonymous"
-      ]
-    },
-    {
-      "route": "/api/me",
-      "allowedRoles": [
-        "anonymous"
-      ]
-    },
-    {
-      "route": "/api/identity/webhook",
-      "allowedRoles": [
-        "anonymous"
-      ]
-    },
-    {
       "route": "/api/*",
       "allowedRoles": [
-        "authenticated"
+        "anonymous"
       ]
     },
     {

@@ -775,7 +775,14 @@ function azureBackend() {
     try {
       data = await res.json();
     } catch (e) {}
-    if (!res.ok) throw new UserError(data?.error || (res.status === 401 ? "Sign in to do this." : "Something went wrong. Try again in a moment."));
+    if (!res.ok) {
+      // A 401 with no message of ours behind it came from the host rather than the API —
+      // the request never arrived. Saying "sign in to do this" on the way in to signing in
+      // is the one place that message is worse than useless, so it says what happened.
+      if (!data?.error && res.status === 401 && /^auth\//.test(path))
+        throw new UserError("The server turned that request away before it reached us. If this keeps happening, get in touch.");
+      throw new UserError(data?.error || (res.status === 401 ? "Sign in to do this." : "Something went wrong. Try again in a moment."));
+    }
     return data;
   }
   const appCache = {};
