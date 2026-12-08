@@ -365,7 +365,7 @@ header .btn:hover{background:rgba(231,234,243,.2);color:#fff;box-shadow:none}
 header .btn-blue{background:#93A5FF;color:var(--navy)}
 header .btn-blue:hover{background:#B4C1FF;color:var(--navy)}
 body.on-home main,
-body.on-help main{padding-top:0}
+body.on-hero main{padding-top:0}
 
 .home-hero{position:relative;overflow:hidden;background:var(--navy);color:#E7EAF3;text-align:center;padding:clamp(56px,9vw,110px) 24px clamp(64px,9vw,104px);font-family:'Outfit',system-ui,sans-serif}
 .home-inner{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:clamp(28px,5vw,48px);max-width:1000px;margin:0 auto}
@@ -2187,103 +2187,6 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
   .prail-say{min-height:4.4em;font-size:.95rem}
 }
 
-/* Questions, answered ----------------------------------------------------
-   Deliberately not the shape of "How it works": no segmented switch, no
-   numbered steps, no panel alongside. A standing left column states what the
-   section is and where to go if it misses, and the questions are plain rules
-   that open in place on the right. One accent, carried by a bar that slides
-   to whichever question is open. */
-.qa{display:grid;grid-template-columns:minmax(0,.78fr) minmax(0,1.22fr);gap:56px;align-items:start}
-.qa-aside{position:sticky;top:96px}
-.qa-aside h2{margin:0;line-height:1.1}
-.qa-lede{margin:14px 0 0;color:var(--ink-soft);font-size:1rem;line-height:1.65;max-width:34ch}
-.qa-more{margin:18px 0 0;font-size:.92rem;color:var(--ink-soft)}
-.qa-more a{color:var(--blue);font-weight:600}
-
-/* Quiet text filters, with the count each one holds. A rule under the chosen
-   one, not a pill: the switch on this page is already spoken for. */
-.qa-filters{display:flex;flex-wrap:wrap;gap:4px 26px;margin:0 0 6px;
-  border-bottom:1px solid var(--line)}
-.qa-filters button{appearance:none;border:0;background:none;font:inherit;font-size:.92rem;
-  font-weight:600;color:var(--ink-soft);cursor:pointer;padding:0 0 12px;display:flex;
-  align-items:baseline;gap:7px;position:relative;transition:color .18s ease}
-.qa-filters button::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;
-  background:var(--blue);border-radius:2px;transform:scaleX(0);transform-origin:left;
-  transition:transform .26s cubic-bezier(.2,.8,.3,1)}
-.qa-filters button:hover{color:var(--ink)}
-.qa-filters button.on{color:var(--ink)}
-.qa-filters button.on::after{transform:scaleX(1)}
-.qa-count{font-size:.72rem;font-weight:700;color:var(--ink-soft);opacity:.75;
-  font-variant-numeric:tabular-nums}
-.qa-filters button.on .qa-count{color:var(--blue);opacity:1}
-
-/* The sliding bar. Its position and height come from the open row, measured in
-   JS, so it fits a question that has wrapped onto two lines as well as one
-   that has not. It fades out entirely when every row is shut. */
-.qa-wrap{position:relative;padding-left:22px}
-.qa-marker{position:absolute;left:0;top:0;width:2px;border-radius:2px;background:var(--blue);
-  height:var(--qa-h,0px);opacity:var(--qa-on,0);transform:translateY(var(--qa-y,0px));
-  transition:transform .42s cubic-bezier(.34,1.12,.45,1),height .42s cubic-bezier(.34,1.12,.45,1),opacity .2s ease}
-
-.qa-rows{list-style:none;margin:0;padding:0}
-.qa-rows > li{border-bottom:1px solid var(--line)}
-/* The rows arrive once, when the section first scrolls into view. */
-.qa-rows.in > li{animation:qa-in .5s both cubic-bezier(.2,.8,.3,1);animation-delay:calc(var(--i) * 60ms)}
-.qa-rows:not(.in) > li{opacity:0}
-.qa-rows button{appearance:none;border:0;background:none;font:inherit;width:100%;cursor:pointer;
-  display:flex;align-items:center;justify-content:space-between;gap:24px;text-align:left;
-  padding:22px 0;color:var(--ink-soft);transition:color .2s ease}
-.qa-rows button:hover{color:var(--ink)}
-.qa-rows .on button{color:var(--ink)}
-/* The question itself steps aside a little when you point at it. */
-.qa-q{font-size:1.06rem;font-weight:600;letter-spacing:-.012em;line-height:1.4;
-  transition:transform .28s cubic-bezier(.2,.8,.3,1)}
-.qa-rows button:hover .qa-q,.qa-rows .on .qa-q{transform:translateX(5px)}
-.qa-rows button:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
-
-/* A plus that becomes a minus: one bar is drawn twice and the upright turns. */
-.qa-mark{flex:none;position:relative;width:15px;height:15px;transition:transform .35s cubic-bezier(.34,1.2,.45,1)}
-.qa-mark::before,.qa-mark::after{content:"";position:absolute;inset:50% 0 auto 0;height:1.5px;
-  background:currentColor;border-radius:2px;transition:transform .35s cubic-bezier(.2,.8,.3,1)}
-.qa-mark::after{transform:rotate(90deg)}
-.qa-rows .on .qa-mark{color:var(--blue);transform:rotate(180deg)}
-.qa-rows .on .qa-mark::after{transform:rotate(0deg)}
-
-/* The answer opens by letting its grid row grow from nothing to its own
-   height, which animates without anyone measuring anything. */
-.qa-a{display:grid;grid-template-rows:0fr;transition:grid-template-rows .42s cubic-bezier(.2,.8,.3,1)}
-.qa-a > div{overflow:hidden;min-height:0}
-.qa-rows .on .qa-a{grid-template-rows:1fr}
-.qa-a p{margin:0;padding:0 44px 26px 0;font-size:1rem;line-height:1.7;color:var(--ink-soft);
-  max-width:60ch;opacity:0;transform:translateY(-6px);
-  transition:opacity .3s ease .08s,transform .3s ease .08s}
-.qa-rows .on .qa-a p{opacity:1;transform:none}
-
-@keyframes qa-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){
-  .qa-rows.in > li{animation:none}
-  .qa-rows:not(.in) > li{opacity:1}
-  .qa-marker,.qa-a,.qa-a p,.qa-q,.qa-mark,.qa-mark::before,.qa-mark::after,
-  .qa-filters button::after{transition:none}
-}
-@media (max-width:900px){
-  .qa{grid-template-columns:1fr;gap:28px}
-  .qa-aside{position:static}
-  .qa-aside h2 br{display:none}
-  .qa-lede{max-width:none}
-  .qa-filters{gap:4px 20px}
-  .qa-filters button{font-size:.86rem}
-  .qa-wrap{padding-left:16px}
-  .qa-q{font-size:1rem}
-  .qa-a p{padding-right:28px}
-}
-@media (max-width:520px){
-  /* Three labels and their counts are a tight fit on a phone; the row wraps
-     rather than letting the last one run off the edge. */
-  .qa-filters{gap:2px 16px}
-  .qa-filters button{font-size:.8rem;padding-bottom:10px}
-}
-
 /* the chosen research group on the study form, in place of the search box */
 .gpick{display:flex;justify-content:space-between;align-items:center;gap:12px;
   background:var(--field);border-radius:10px;padding:.5rem .7rem}
@@ -2299,47 +2202,111 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
    than somebody browsing. A photographic band carries the one question the
    page exists to answer, and the search below it reads across every group,
    because a person with a problem does not know which heading it sits under. */
-.help-hero{position:relative;isolation:isolate;overflow:hidden;
+/* The gap below belongs to the hero, not to whatever follows it, so every page
+   that opens on one is spaced the same without each remembering to do it. */
+.page-hero{position:relative;isolation:isolate;overflow:hidden;margin-bottom:44px;
   padding:78px 24px 86px;text-align:center;color:#F4F7FF;
   background:#060A16 center/cover no-repeat}
-.help-hero::after{content:"";position:absolute;inset:0;z-index:-1;
+.page-hero::after{content:"";position:absolute;inset:0;z-index:-1;
   background:linear-gradient(180deg,rgba(6,10,22,.52),rgba(6,10,22,.86))}
-.help-hero-in{position:relative;max-width:620px;margin:0 auto}
-.help-hero h1{margin:0;font-size:clamp(1.9rem,4.4vw,2.7rem);letter-spacing:-.03em;color:inherit}
-.help-hero p{margin:14px auto 0;max-width:46ch;line-height:1.65;color:rgba(244,247,255,.78)}
+.page-hero-in{position:relative;max-width:620px;margin:0 auto}
+.page-hero h1{margin:0;font-size:clamp(1.9rem,4.4vw,2.7rem);letter-spacing:-.03em;color:inherit}
+.page-hero p{margin:14px auto 0;max-width:46ch;line-height:1.65;color:rgba(244,247,255,.78)}
 
-.help-search{display:flex;align-items:center;gap:10px;margin:30px auto 0;max-width:420px;
+.hero-search{display:flex;align-items:center;gap:10px;margin:30px auto 0;max-width:420px;
   background:var(--card);border-radius:999px;padding:4px 6px 4px 18px;
   box-shadow:0 18px 40px -22px rgba(0,0,0,.8)}
-.help-search svg{flex:none;color:var(--ink-soft);opacity:.7}
-.help-search input{flex:1;min-width:0;border:0;background:none;font:inherit;color:var(--ink);
+.hero-search svg{flex:none;color:var(--ink-soft);opacity:.7}
+.hero-search input{flex:1;min-width:0;border:0;background:none;font:inherit;color:var(--ink);
   padding:12px 0;outline:none;-webkit-appearance:none}
-.help-search input::-webkit-search-cancel-button{display:none}
-.help-clear{flex:none;display:grid;place-items:center;width:34px;height:34px;border:0;cursor:pointer;
+.hero-search input::-webkit-search-cancel-button{display:none}
+.hero-clear{flex:none;display:grid;place-items:center;width:34px;height:34px;border:0;cursor:pointer;
   border-radius:999px;background:var(--wash);color:var(--ink-soft)}
-.help-clear:hover{color:var(--ink)}
+.hero-clear:hover{color:var(--ink)}
+.page-hero-note{margin:18px 0 0;font-size:.88rem;font-weight:600;
+  color:rgba(244,247,255,.72);letter-spacing:.01em}
+.page-hero .btn{margin-top:18px}
+.page-hero-in > * + .btn{margin-top:20px}
 
-.help-body{padding-top:56px;padding-bottom:12px}
-/* One of these per group: its heading stands beside its own questions, so the
-   page reads as three short lists rather than one long undifferentiated one. */
-.help-group{display:grid;grid-template-columns:minmax(0,.62fr) minmax(0,1.38fr);gap:56px;
-  align-items:start;padding-bottom:46px}
-.help-group + .help-group{padding-top:46px;border-top:1px solid var(--line)}
-.help-aside{position:sticky;top:96px}
-.help-eyebrow{margin:0;font-size:.78rem;font-weight:700;color:var(--ink-soft);opacity:.8}
-.help-aside h2{margin:6px 0 0;font-size:clamp(1.4rem,2.6vw,1.8rem);letter-spacing:-.03em}
-.help-aside p{margin:12px 0 0;line-height:1.65;max-width:32ch}
-.help-found{margin:0 0 26px;color:var(--ink-soft)}
+.help-body{padding-bottom:12px}
+
+/* The groups down one side, the questions beside them, the addresses underneath
+   the groups. Stacked, the three groups ran past two screens and the contact
+   details sat below fourteen questions where nobody looked for them. */
+.help-cols{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);gap:16px 56px;
+  grid-template-areas:"tabs main" "contact main";align-content:start}
+.help-tabs{grid-area:tabs;position:sticky;top:96px;align-self:start;
+  display:flex;flex-direction:column;gap:2px;padding-left:18px}
+/* The bar against the open group. Position and height are measured from the row
+   itself, so it still fits when a label wraps onto two lines. */
+.help-rail{position:absolute;left:0;top:0;width:2px;border-radius:2px;background:var(--blue);
+  height:var(--m-h,0px);transform:translateY(var(--m-y,0px));
+  transition:transform .4s cubic-bezier(.34,1.12,.45,1),height .4s cubic-bezier(.34,1.12,.45,1),opacity .2s ease}
+.help-tabs[aria-hidden="true"] .help-rail{opacity:0}
+.help-tabs button{appearance:none;border:0;background:none;font:inherit;font-size:1rem;
+  font-weight:600;color:var(--ink-soft);cursor:pointer;padding:10px 0;width:100%;
+  display:flex;align-items:baseline;gap:10px;text-align:left;
+  transition:color .18s ease,transform .22s cubic-bezier(.2,.8,.3,1)}
+.help-tabs button:hover{color:var(--ink);transform:translateX(2px)}
+.help-tabs button.on{color:var(--blue)}
+.help-tabs button:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:6px}
+/* Pushed to the far edge so the numbers stack into a column of their own. */
+.help-count{margin-left:auto;font-size:.76rem;font-weight:700;opacity:.6;
+  font-variant-numeric:tabular-nums}
+.help-tabs button.on .help-count{opacity:1}
+
+.help-main{grid-area:main;min-width:0}
+.help-h{margin:0;font-size:clamp(1.25rem,2.4vw,1.6rem);line-height:1.25;letter-spacing:-.025em}
+.help-blurb{margin:10px 0 6px;color:var(--ink-soft);line-height:1.65;max-width:62ch}
+/* The panel fades; the rows below it do the moving. A transform on the panel
+   also moves the heading, and the heading is what the group rail measures itself
+   against — a moving target makes that alignment a guess. */
+.help-panel,.help-results{animation:help-in .3s both ease}
+@keyframes help-in{from{opacity:0}to{opacity:1}}
+
+/* Still stuck: a row each, with the address on show rather than behind the words. */
+.help-contact{grid-area:contact;margin-top:38px;padding-top:28px;border-top:1px solid var(--line)}
+.help-contact h2{margin:0;font-size:1.1rem;letter-spacing:-.02em}
+.help-contact p{margin:7px 0 16px;font-size:.92rem;line-height:1.55}
+.help-ways{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.help-ways > li{margin:0}
+.help-ways a{display:flex;align-items:center;gap:12px;padding:10px;margin:-10px;border-radius:12px;
+  color:inherit;text-decoration:none;transition:background .18s ease}
+.help-ways a:hover{background:var(--wash)}
+.help-way-ico{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:11px;
+  background:var(--wash);color:var(--ink-soft);transition:background .18s ease,color .18s ease}
+.help-ways a:hover .help-way-ico{background:var(--card);color:var(--blue)}
+.help-way-txt{display:grid;min-width:0}
+.help-way-txt strong{font-size:.94rem;letter-spacing:-.01em}
+.help-way-txt span{font-size:.86rem;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.help-ways a:hover .help-way-txt span{color:var(--blue)}
+
+@media (prefers-reduced-motion:reduce){
+  .help-panel,.help-results,.help-row{animation:none}
+  .help-rail,.help-tabs button{transition:none}
+}
 
 .help-row{border-bottom:1px solid var(--line)}
+.help-row{animation:help-row .42s both cubic-bezier(.2,.8,.3,1);animation-delay:calc(var(--i,0) * 55ms)}
 .help-row > button{appearance:none;border:0;background:none;font:inherit;width:100%;cursor:pointer;
   display:flex;align-items:center;justify-content:space-between;gap:20px;text-align:left;
-  padding:20px 0;color:var(--ink-soft);transition:color .2s ease}
+  min-height:74px;padding:16px 0;color:var(--ink-soft);transition:color .2s ease}
+@keyframes help-row{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
 .help-row > button:hover{color:var(--ink)}
 .help-row.on > button{color:var(--ink)}
+.help-qs{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;min-width:0}
 .help-q{font-size:1.02rem;font-weight:600;letter-spacing:-.012em;line-height:1.4}
-.help-row > button svg{flex:none;opacity:.55;transition:transform .32s cubic-bezier(.2,.8,.3,1),opacity .2s ease}
-.help-row.on > button svg{transform:rotate(90deg);opacity:1;color:var(--blue)}
+.help-tag{font-size:.72rem;font-weight:600;color:var(--ink-soft);opacity:.7;white-space:nowrap}
+/* A circled plus that becomes a minus: one bar drawn twice, the upright turning. */
+.help-mark{flex:none;position:relative;width:30px;height:30px;border-radius:50%;
+  background:var(--wash);color:var(--ink-soft);transition:background .2s ease,color .2s ease}
+.help-mark::before,.help-mark::after{content:"";position:absolute;left:9px;right:9px;top:50%;
+  height:1.5px;margin-top:-.75px;background:currentColor;border-radius:2px;
+  transition:transform .32s cubic-bezier(.2,.8,.3,1)}
+.help-mark::after{transform:rotate(90deg)}
+.help-row > button:hover .help-mark{color:var(--ink)}
+.help-row.on .help-mark{background:var(--blue);color:var(--on-blue)}
+.help-row.on .help-mark::after{transform:rotate(0deg)}
 .help-row > button:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 .help-a{display:grid;grid-template-rows:0fr;transition:grid-template-rows .4s cubic-bezier(.2,.8,.3,1)}
 .help-a > div{overflow:hidden;min-height:0}
@@ -2355,14 +2322,21 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .help-contact p{margin:8px 0 20px}
 
 @media (prefers-reduced-motion:reduce){
-  .help-a,.help-a p,.help-row > button svg{transition:none}
+  .help-a,.help-a p,.help-mark::before,.help-mark::after{transition:none}
 }
 @media (max-width:900px){
-  .help-hero{padding:56px 20px 62px}
-  .help-body{padding-top:38px}
-  .help-group{grid-template-columns:1fr;gap:22px;padding-bottom:34px}
-  .help-group + .help-group{padding-top:34px}
-  .help-aside{position:static}
+  .page-hero{padding:56px 20px 62px;margin-bottom:30px}
+  /* One column: the groups across the top, then the questions, then the
+     addresses — which is the order somebody reads them in anyway. */
+  .help-cols{grid-template-columns:1fr;grid-template-areas:"tabs" "main" "contact";gap:0}
+  .help-tabs{position:static;flex-direction:row;flex-wrap:wrap;gap:4px 22px;margin-bottom:22px;
+    padding:0 0 12px;border-bottom:1px solid var(--line)}
+  .help-tabs button{font-size:.9rem;padding:2px 0;width:auto}
+  .help-count{margin-left:0}
+  .help-rail{display:none}
+  .help-row > button{min-height:0;padding:18px 0}
+  .help-blurb{margin-top:10px}
+  .help-contact{margin-top:30px;padding-top:26px}
   .help-aside p{max-width:none}
   .help-a p{padding-right:24px}
   .help-contact{margin-top:46px}

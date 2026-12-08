@@ -14,6 +14,7 @@ import { Field, Form, SubmitButton, navigate, reducedMotion, replaceRoute, useRo
 import { SITE } from "../lib/site.js";
 import { FEE_PERCENT } from "../lib/money.js";
 import helpHero from "../data/help-hero.webp";
+import { coverSrc } from "../lib/covers.js";
 import founderPhoto from "../data/founder.jpg";
 import crossrefLogo from "../data/partners/crossref.webp";
 import stripeLogo from "../data/partners/stripe.webp";
@@ -429,7 +430,9 @@ function Spotlight({ entry: { s, t }, rank, onApply }) {
   return (
     <article className="spot-card" data-id={s.id}>
       <div className="spot-art">
-        <Cover seed={s.id + "-spot"} label={s.field} />
+        {/* The same picture the card in the list carries, so a study looks like itself
+            wherever it turns up. No picture falls back to the generated pattern. */}
+        {coverSrc(s.cover) ? <img className="cover-pic" src={coverSrc(s.cover)} alt="" /> : <Cover seed={s.id + "-spot"} label={s.field} />}
         <span className="spot-rank">#{rank} trending</span>
         <span className="chip spot-field">{s.field}</span>
       </div>
@@ -497,22 +500,23 @@ export function Studies({ filters, setFilters, onApply, onNewStudy, onVerify }) 
         : (a, b) => String(b.postedAt).localeCompare(String(a.postedAt))
     );
   return (
-    <div className="wrap">
-      <section className="band">
-        <div className="txt">
-          <span className="badge" style={{ width: "fit-content" }}>
-            {plural(visibleStudies().length, "open call", "open calls")} from verified researchers
-          </span>
-          <h1>Take part in research that matters</h1>
-          <p className="soft">Researchers post a short call here. Find one that fits, apply with the basics, and they'll get in touch directly.</p>
-          {AUTH.researcher && (
-            <button className="btn btn-solid" style={{ width: "fit-content", marginTop: 4 }} onClick={AUTH.researcher.verified ? onNewStudy : onVerify}>
-              {AUTH.researcher.verified ? "Post a new study" : "Verify to post a study"}
-            </button>
-          )}
-        </div>
-        <div className="art art-photo" style={{ backgroundImage: "url(img/hlg_explore.jpg)" }} role="img" aria-label="A light bulb lit by trails of coloured light" />
-      </section>
+    <>
+      <PageHero
+        image="/img/hlg_explore.jpg"
+        alt="A light bulb lit by trails of coloured light"
+        title="Take part in research that matters"
+        lede="Researchers post a short call here. Find one that fits, apply with the basics, and they'll get in touch directly."
+      >
+        <p className="page-hero-note">
+          {plural(visibleStudies().length, "open call", "open calls")} from verified researchers
+        </p>
+        {AUTH.researcher && (
+          <button className="btn btn-solid" onClick={AUTH.researcher.verified ? onNewStudy : onVerify}>
+            {AUTH.researcher.verified ? "Post a new study" : "Verify to post a study"}
+          </button>
+        )}
+      </PageHero>
+      <div className="wrap">
       <Toolbar
         page="studies"
         filters={filters}
@@ -532,7 +536,8 @@ export function Studies({ filters, setFilters, onApply, onNewStudy, onVerify }) 
           <StudyCard key={s.id} study={s} onApply={onApply} />
         ))}
       </Toolbar>
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -1036,6 +1041,26 @@ const FAQ = [
   },
 ];
 
+/**
+ * The photographic band a page can open on, below the header and above everything else.
+ *
+ * Shared rather than copied: the help page and the studies page open the same way, and a
+ * second hand-built copy of it would drift the first time one of them was adjusted.
+ * Pages that use it also carry the `on-help` style body class, which drops the usual band
+ * of padding above `main` so the picture meets the header.
+ */
+function PageHero({ image, alt, title, lede, children }) {
+  return (
+    <section className="page-hero" style={{ backgroundImage: `url(${image})` }} role="img" aria-label={alt}>
+      <div className="page-hero-in">
+        <h1>{title}</h1>
+        {lede && <p>{lede}</p>}
+        {children}
+      </div>
+    </section>
+  );
+}
+
 /* ================= help and contact ================= */
 
 /**
@@ -1048,9 +1073,70 @@ const FAQ = [
  * problem does not know which of our three headings it lives under.
  */
 export function Help() {
+  const [tab, setTab] = useState(0);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(null);
   const needle = q.trim().toLowerCase();
+  const rail = useRef(null);
+  const head = useRef(null);
+  const mark = useRef(null);
+
+  /**
+   * Two measurements the stylesheet cannot make for itself.
+   *
+   * The first lines the top group up with the heading beside it. Both are set in the same
+   * family at different sizes, so matching the boxes leaves the words visibly off; what
+   * has to match is the first baseline, and only the browser knows where that falls once
+   * the heading has wrapped or the viewport has changed its clamp.
+   *
+   * The second puts a bar against whichever group is open, sized to that row rather than
+   * to a guess, so it still fits when a label wraps onto two lines.
+   */
+  useEffect(() => {
+    const r = rail.current;
+    if (!r) return;
+    const place = () => {
+      const btn = r.querySelectorAll("button")[tab];
+      const h = head.current;
+      // Only worth doing while the groups stand in a column beside the heading. Narrow,
+      // they sit in a row above it, where there is no shared baseline to find and the
+      // offset would simply push them down the page.
+      const beside = getComputedStyle(r).flexDirection === "column";
+      if (!beside) r.style.marginTop = "";
+      if (beside && h && btn) {
+        // Drop the rail by the difference between the two first baselines, measured with
+        // the offset already applied so it settles rather than compounding.
+        // A margin rather than padding, because the rail usually needs to move up: its
+        // first row sits lower than the heading to begin with, and clamping at zero
+        // leaves the two a line apart.
+        const now = parseFloat(r.style.marginTop || "0");
+        const gap = h.getBoundingClientRect().top - (r.getBoundingClientRect().top - now);
+        // Where the first baseline sits inside an element: half the leading, then the
+        // ascent. 0.8 of the font size is the usual ascent for the faces in use here,
+        // and being a pixel out matters far less than matching box tops, which at these
+        // two sizes leaves the words visibly stepped.
+        const base = (el) => {
+          const cs = getComputedStyle(el);
+          const size = parseFloat(cs.fontSize);
+          const line = parseFloat(cs.lineHeight) || size * 1.3;
+          return parseFloat(cs.paddingTop || "0") + (line - size) / 2 + size * 0.8;
+        };
+        const want = gap + base(h) - base(btn);
+        // Bounded, so a surprising measurement cannot drag the column off the page.
+        r.style.marginTop = `${Math.max(-48, Math.min(48, Math.round(want)))}px`;
+      }
+      if (mark.current && btn) {
+        mark.current.style.setProperty("--m-y", `${Math.round(btn.offsetTop)}px`);
+        mark.current.style.setProperty("--m-h", `${Math.round(btn.offsetHeight)}px`);
+      }
+    };
+    place();
+    const frame = requestAnimationFrame(place);
+    const ro = new ResizeObserver(place);
+    ro.observe(r);
+    if (head.current) ro.observe(head.current);
+    return () => { cancelAnimationFrame(frame); ro.disconnect(); };
+  }, [tab, needle]);
 
   // Grouped while you are reading, and still grouped while you are searching — but a
   // search runs across all of them at once, because somebody who has typed "tax" wants
@@ -1059,13 +1145,17 @@ export function Help() {
   const groups = FAQ.map((g) => ({ ...g, items: needle ? g.items.filter(match) : g.items })).filter((g) => g.items.length);
   const found = groups.reduce((n, g) => n + g.items.length, 0);
 
-  const row = (it, key) => {
+  const row = (it, key, tag, i = 0) => {
     const on = open === key;
     return (
-      <div className={"help-row" + (on ? " on" : "")} key={key}>
+      <div className={"help-row" + (on ? " on" : "")} key={key} style={{ "--i": i }}>
         <button type="button" aria-expanded={on} onClick={() => setOpen(on ? null : key)}>
-          <span className="help-q">{it.q}</span>
-          <Icon.chev />
+          <span className="help-qs">
+            <span className="help-q">{it.q}</span>
+            {/* Which group it came from, since a search crosses all three. */}
+            {tag && <span className="help-tag">{tag}</span>}
+          </span>
+          <span className="help-mark" aria-hidden="true" />
         </button>
         <div className="help-a" {...(on ? {} : { inert: "" })}>
           <div>
@@ -1078,14 +1168,13 @@ export function Help() {
 
   return (
     <div className="help">
-      <section className="help-hero" style={{ backgroundImage: `url(${helpHero})` }}>
-        <div className="help-hero-in">
-          <h1>How can we help you?</h1>
-          <p>
-            The questions we're asked most, with straight answers. If yours isn't here, the addresses
-            at the bottom reach a person.
-          </p>
-          <div className="help-search">
+      <PageHero
+        image={helpHero}
+        alt="Threads of light across a dark background"
+        title="How can we help you?"
+        lede="The questions we're asked most, with straight answers. If yours isn't here, the addresses beside them reach a person."
+      >
+        <div className="hero-search">
             <Icon.search />
             <input
               type="search"
@@ -1099,53 +1188,94 @@ export function Help() {
               }}
             />
             {q && (
-              <button type="button" className="help-clear" onClick={() => { setQ(""); setOpen(null); }} aria-label="Clear the search">
+              <button type="button" className="hero-clear" onClick={() => { setQ(""); setOpen(null); }} aria-label="Clear the search">
                 <Icon.x />
               </button>
             )}
-          </div>
         </div>
-      </section>
+      </PageHero>
 
       <div className="wrap help-body">
-        {needle && (
-          <p className="help-found" aria-live="polite">
-            {found ? `${plural(found, "answer", "answers")} matching \u201C${q.trim()}\u201D.` : `Nothing matches \u201C${q.trim()}\u201D.`}
-          </p>
-        )}
+        <div className="help-cols">
+          {/* The groups stand in a column of their own, so the questions get the width
+              and the addresses sit where somebody who has given up will look. */}
+          <nav className="help-tabs" role="tablist" aria-label="Question groups" ref={rail} aria-hidden={needle ? "true" : undefined}>
+            <span className="help-rail" ref={mark} aria-hidden="true" />
+            {FAQ.map((g, i) => (
+              <button
+                key={g.group}
+                type="button"
+                role="tab"
+                id={`help-tab-${i}`}
+                aria-selected={i === tab}
+                aria-controls="help-panel"
+                className={i === tab && !needle ? "on" : undefined}
+                onClick={() => {
+                  setQ("");
+                  setTab(i);
+                  setOpen(null);
+                }}
+              >
+                {g.seg}
+                <span className="help-count">{g.items.length}</span>
+              </button>
+            ))}
+          </nav>
 
-        {needle && !found ? (
-          <p className="help-none">
-            Try a different word, or <a href={`mailto:${SITE.contactEmail}`}>write to us</a> and we'll
-            answer it directly.
-          </p>
-        ) : (
-          groups.map((g) => (
-            <section className="help-group" key={g.group}>
-              <div className="help-aside">
-                <p className="help-eyebrow">{g.seg}</p>
-                <h2>{g.group}</h2>
-                <p className="soft">{g.blurb}</p>
-              </div>
-              <div className="help-list">{g.items.map((it) => row(it, g.group + "|" + it.q))}</div>
-            </section>
-          ))
-        )}
-
-        <section className="help-contact" id="contact">
-          <h2>Still stuck?</h2>
-          <p className="soft">Choose the address that fits your question. A person reads every one of them.</p>
-          <div className="contact-grid">
-            <a className="contact-card" href={`mailto:${SITE.contactEmail}`}>
-              <strong>General enquiries</strong>
-              <span>{SITE.contactEmail}</span>
-            </a>
-            <a className="contact-card" href={`mailto:${SITE.reportEmail}?subject=${encodeURIComponent("Report a study or profile")}`}>
-              <strong>Report a study or profile</strong>
-              <span>{SITE.reportEmail}</span>
-            </a>
+          <div className="help-main">
+            {/* Searching looks across every group at once and ignores the tabs:
+                somebody who has typed "tax" wants the answer, not to guess which
+                heading it sits under. */}
+            {needle ? (
+              <section className="help-results">
+                <h2 className="help-h" ref={head}>
+                  {found ? `${plural(found, "answer", "answers")} for \u201C${q.trim()}\u201D` : `Nothing matches \u201C${q.trim()}\u201D`}
+                </h2>
+                {found ? (
+                  <div className="help-list">
+                    {groups.flatMap((g) => g.items.map((it, i) => row(it, g.group + "|" + it.q, g.seg, i)))}
+                  </div>
+                ) : (
+                  <p className="help-none">
+                    Try a different word, or <a href={`mailto:${SITE.contactEmail}`}>write to us</a> and we'll
+                    answer it directly.
+                  </p>
+                )}
+              </section>
+            ) : (
+              <section className="help-panel" id="help-panel" role="tabpanel" aria-labelledby={`help-tab-${tab}`} key={FAQ[tab].group}>
+                <h2 className="help-h" ref={head}>{FAQ[tab].group}</h2>
+                <p className="help-blurb">{FAQ[tab].blurb}</p>
+                <div className="help-list">{FAQ[tab].items.map((it, i) => row(it, FAQ[tab].group + "|" + it.q, null, i))}</div>
+              </section>
+            )}
           </div>
-        </section>
+
+          <section className="help-contact" id="contact">
+            <h2>Still stuck?</h2>
+            <p className="soft">Whichever fits your question. A person reads every one.</p>
+            <ul className="help-ways">
+              <li>
+                <a href={`mailto:${SITE.contactEmail}`}>
+                  <span className="help-way-ico" aria-hidden="true"><Icon.mail /></span>
+                  <span className="help-way-txt">
+                    <strong>General enquiries</strong>
+                    <span>{SITE.contactEmail}</span>
+                  </span>
+                </a>
+              </li>
+              <li>
+                <a href={`mailto:${SITE.reportEmail}?subject=${encodeURIComponent("Report a study or profile")}`}>
+                  <span className="help-way-ico" aria-hidden="true"><Icon.alert /></span>
+                  <span className="help-way-txt">
+                    <strong>Report a study or profile</strong>
+                    <span>{SITE.reportEmail}</span>
+                  </span>
+                </a>
+              </li>
+            </ul>
+          </section>
+        </div>
       </div>
     </div>
   );

@@ -6,12 +6,10 @@ export const SHIPPED = [
     date: "2026-12-08",
     title: "Pick a picture for your study",
     body:
-      "A study card can now carry a photograph instead of its generated pattern. Search the library by what the study is about " +
-      "\u2014 \u201Cai\u201D, \u201Conline\u201D, \u201Crobot\u201D \u2014 rather than by filename, and the card shows it in the " +
-      "list. Leaving it out keeps the pattern. The questions have moved off the home page onto the help page, where they are now " +
-      "grouped under the three headings, and that page opens flush against the header.",
-  },
-  {
+      "A study card can now carry a photograph instead of its generated pattern, in the studies list and in the trending spotlight on " +
+      "the home page. There are eighteen to choose from, tagged by discipline, so opening the " +
+      "field already suggests pictures that suit the study you're posting; search if none of them fit. Leaving it out keeps the pattern.",
+  },  {
     date: "2026-12-08",
     title: "A help page of its own",
     body:

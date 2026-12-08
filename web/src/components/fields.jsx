@@ -1,13 +1,12 @@
 // Form controls for values that must come from a standard list, so the filters on the
 // researchers, groups and studies pages stay consistent.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Field } from "../lib/ui.jsx";
 import { harvardAuthors } from "../lib/harvard.js";
 import { COUNTRY_NAMES } from "../lib/lists.js";
 import { Avatar, Flag, Icon } from "./ui.jsx";
 import { S } from "../lib/store.js";
-import { COVERS, isCover, searchCovers } from "../lib/covers.js";
-import { coverSrc } from "../data/covers/index.js";
+import { COVERS, coverSrc, isCover, searchCovers } from "../lib/covers.js";
 
 export function ChoiceField({ label, name, options, required = false, defaultValue = "", hint, placeholder = "Choose from the list" }) {
   return (
@@ -330,21 +329,39 @@ export function GroupSearch({ label = "Research group", name = "groupId", groups
  * Nothing is required. A study with no picture keeps the generated pattern the cards have
  * always drawn, which is why "No picture" is an option rather than an empty state.
  */
-export function CoverSearch({ name = "cover", defaultValue = "", label = "Card picture", hint }) {
+export function CoverSearch({ name = "cover", defaultValue = "", label = "Card picture", hint, field = "" }) {
   const [picked, setPicked] = useState(defaultValue && isCover(defaultValue) ? defaultValue : "");
   const [q, setQ] = useState("");
+  // Before anything is typed, the study's own discipline does the searching: every
+  // discipline on the platform matches at least one picture, so opening the field already
+  // shows something plausible rather than the same first six every time.
+  const [suggest, setSuggest] = useState(field);
+  const box = useRef(null);
+
+  // The discipline is a plain <select> further up the same form rather than state shared
+  // with this field, so the suggestion follows it by listening to the form itself. If the
+  // select is ever not there, nothing listens and the picker just shows the first few.
+  useEffect(() => {
+    const form = box.current && box.current.closest("form");
+    const sel = form && form.querySelector('select[name="field"]');
+    if (!sel) return;
+    const sync = () => setSuggest(sel.value || "");
+    sync();
+    sel.addEventListener("change", sync);
+    return () => sel.removeEventListener("change", sync);
+  }, []);
   const chosen = picked ? COVERS.find((c) => c.id === picked) : null;
   // The one in use is always on screen, pinned first, even when the current search does
   // not match it — otherwise typing a new word hides what you picked and the only way
   // back to it is to remember what you searched for.
-  const found = searchCovers(q, 6).filter((c) => c.id !== picked);
+  const found = searchCovers(q.trim() || suggest, 6).filter((c) => c.id !== picked);
   const hits = chosen ? [chosen, ...found].slice(0, 6) : found;
 
   return (
     <Field label={label} hint={hint}>
       <input type="hidden" name={name} value={picked} />
       <div className="cpick">
-        <div className="cpick-search">
+        <div className="cpick-search" ref={box}>
           <Icon.search />
           <input
             value={q}
@@ -380,7 +397,9 @@ export function CoverSearch({ name = "cover", defaultValue = "", label = "Card p
         )}
 
         <p className="cpick-say small soft" aria-live="polite">
-          {chosen ? (
+          {!chosen && !q.trim() && suggest ? (
+            <>Suggested for {suggest}. Search to see the rest.</>
+          ) : chosen ? (
             <>
               Using <strong>{chosen.label}</strong>. <button type="button" className="link" onClick={() => setPicked("")}>Use the pattern instead</button>
             </>

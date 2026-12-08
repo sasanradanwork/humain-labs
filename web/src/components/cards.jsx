@@ -4,7 +4,7 @@ import { AUTH, S, applied, byId, groupsOf, memberResearchers, role, studyGroupNa
 import { fmtDate, plural, trendFor, uniq } from "../lib/util.js";
 import { navigate } from "../lib/ui.jsx";
 import { CardPattern } from "./guilloche.jsx";
-import { coverSrc } from "../data/covers/index.js";
+import { coverSrc } from "../lib/covers.js";
 import { useState } from "react";
 import { useUI } from "../lib/ui.jsx";
 import { usePhoto } from "../lib/photos.js";

@@ -585,6 +585,7 @@ export function StudyEditor({ route, onDelete }) {
             </div>
             <CoverSearch
               defaultValue={s.cover || ""}
+              field={s.field || ""}
               hint={<div className="counter" style={{ textAlign: "left" }}>Optional. This is the first thing a participant sees in the list.</div>}
             />
             <GroupSearch
