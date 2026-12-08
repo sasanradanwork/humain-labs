@@ -55,6 +55,12 @@ Deleting a profile closes the login behind it (`forgetAccount` in `api/src/lib/h
 
 Two invariants keep accounts apart, in the API rather than the page. `myResearcher` refuses a principal with no user id — seeded profiles carry an empty one, so a blank lookup could otherwise match a stranger's record — and checks that what came back really is the caller's. `putProfile` refuses outright, with a 409, if the record a save would land on belongs to another account. Neither has fired in testing; they are there because a profile quietly saved onto somebody else's record is not a bug you can find after the fact.
 
+## The home page sections
+
+"How it works", "What the platform runs on" and "Questions, answered" share their parts on purpose: one segmented switch (`.segs`), one numbered list (`.ways-steps`), one answer card (`.ways-detail`). The switch takes `--segs-n` and `--segs-i` so the sliding pill sizes and places itself from the number of options, which is what lets three FAQ groups use the control two sides were built for.
+
+The services rail names what the product actually depends on — identity checks, hosting, the institution register, the DOI lookup, the sign-in providers — and says which job each does in a strip below the rail rather than a tooltip inside it, because the rail clips what overflows it. Names are set in the site's own type. To use a company's published brand mark instead, put the file in `web/src/data/partners/` and add `logo` to that row of `TECH` in `web/src/pages/public.jsx`; the rail renders the image when there is one and the name when there isn't.
+
 ## Group counts on a profile
 
 A visitor's copy of a group carries a member count and no names, deliberately: who is in a lab is shown to signed-in researchers, not to anyone who finds the page. That left the passport counting an absent list and printing "0 research groups" for somebody plainly in one — wrong rather than merely unknown. `publicData` now sends `groupCounts`, a researcher id to public-group tally, and `groupCountOf` in `web/src/lib/store.js` prefers a count made from groups the viewer actually holds, falling back to that number. Private groups are left out of it, so the figure never says more than the page would.

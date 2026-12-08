@@ -1942,10 +1942,15 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
   white-space:nowrap;transition:color .25s ease}
 .segs button[aria-pressed="true"]{color:var(--ink)}
 .segs button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.segs-pill{position:absolute;z-index:0;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:999px;
+/* The pill is sized and placed from the number of options and which one is on, so the
+   same switch serves two sides or three groups without a rule per case. */
+.segs{--segs-n:2;--segs-i:0}
+.segs-pill{position:absolute;z-index:0;top:4px;bottom:4px;left:4px;border-radius:999px;
+  width:calc((100% - 8px) / var(--segs-n));
+  transform:translateX(calc(var(--segs-i) * 100%));
   background:var(--card);box-shadow:0 1px 3px rgba(16,24,40,.14);
   transition:transform .42s cubic-bezier(.34,1.3,.5,1)}
-.segs[data-side="run"] .segs-pill{transform:translateX(100%)}
+.segs[data-side="run"]{--segs-i:1}
 
 .ways{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:24px;margin-top:20px;align-items:stretch}
 
@@ -2130,57 +2135,71 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 
 /* partners rail ----------------------------------------------------------
    Two identical tracks side by side; the pair slides left by exactly one
-   track's width and snaps back, so the join never shows. Masked at both
-   ends so names arrive and leave rather than being cut off. */
+   track's width and snaps back, so the join never shows. Masked at both ends
+   so names arrive and leave rather than being cut off. What each one does is
+   said in the strip below, which is outside the rail and so never clipped. */
 .prail-head{margin-bottom:22px}
-.prail{display:flex;width:100%;overflow:hidden;gap:0;padding:6px 0;
-  -webkit-mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent);
-  mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent)}
-.prail-track{display:flex;align-items:center;gap:56px;padding-right:56px;flex:none;
-  animation:prail 46s linear infinite}
-.prail:hover .prail-track{animation-play-state:paused}
-.prail-item{white-space:nowrap;font-size:1.05rem;letter-spacing:-.01em;font-weight:600;
-  color:var(--ink-soft);opacity:.8}
+.prail{display:flex;width:100%;overflow:hidden;margin-top:20px;padding:10px 0;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
+.prail-track{display:flex;align-items:center;gap:14px;padding-right:14px;flex:none;
+  animation:prail 52s linear infinite}
+.prail:hover .prail-track,.prail:focus-within .prail-track{animation-play-state:paused}
+.prail-item{appearance:none;border:0;background:transparent;font:inherit;cursor:pointer;
+  white-space:nowrap;font-size:1.3rem;font-weight:700;letter-spacing:-.025em;
+  color:var(--ink-soft);opacity:.65;padding:10px 20px;border-radius:12px;
+  transition:opacity .2s ease,color .2s ease,background .2s ease}
+.prail-item img{display:block;height:28px;width:auto}
+.prail-item:hover,.prail-item.on{opacity:1;color:var(--ink);background:var(--wash)}
+.prail-item:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 @keyframes prail{from{transform:translateX(0)}to{transform:translateX(-100%)}}
+
+/* What the one you are pointing at does. Fixed height, so nothing below it
+   jumps about as the line changes. */
+.prail-say{margin:14px 0 0;min-height:3.2em;font-size:1rem;line-height:1.6;max-width:62ch}
+.prail-say strong{color:var(--ink)}
+.prail-say span{color:var(--ink-soft)}
+
 @media (prefers-reduced-motion:reduce){
   .prail{-webkit-mask-image:none;mask-image:none;overflow-x:auto;scrollbar-width:thin}
   .prail-track{animation:none}
   .prail-track[aria-hidden="true"]{display:none}
 }
+@media (max-width:700px){
+  .prail-item{font-size:1.12rem;padding:9px 14px}
+  .prail-say{min-height:4.4em;font-size:.95rem}
+}
 
 /* FAQ --------------------------------------------------------------------
-   Question list on the left, the chosen answer beside it. Below 900px there
-   is no room for the second column, so the answer opens under its question
-   and the panel is dropped. */
-.faq-head{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;margin-bottom:22px}
-.faq-tabs{display:flex;flex-wrap:wrap;gap:4px;background:var(--wash);padding:4px;border-radius:12px}
-.faq-tabs button{font:inherit;font-size:.85rem;border:0;background:none;color:var(--ink-soft);
-  padding:.45rem .85rem;border-radius:9px;cursor:pointer;white-space:nowrap}
-.faq-tabs button:hover{color:var(--ink)}
-.faq-tabs button.on{background:var(--card);color:var(--ink);font-weight:600}
-.faq-body{display:grid;grid-template-columns:1.05fr .95fr;gap:28px;align-items:start}
-.faq-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-.faq-list > li{margin:0}
-.faq-list button{display:flex;justify-content:space-between;align-items:center;gap:14px;width:100%;
-  font:inherit;text-align:left;border:0;cursor:pointer;background:none;color:var(--ink-soft);
-  padding:.95rem 1rem;border-radius:12px;transition:background .15s ease,color .15s ease}
-.faq-list button:hover{background:var(--wash);color:var(--ink)}
-.faq-list button svg{flex:none;transition:transform .2s ease;opacity:.6}
-.faq-list button.on{background:var(--blue);color:var(--on-blue);font-weight:600}
-.faq-list button.on svg{transform:rotate(-90deg);opacity:1}
-.faq-answer{background:var(--wash);border-radius:16px;padding:26px 28px;min-height:170px}
-.faq-answer p{margin:0;font-size:1.02rem;line-height:1.6}
+   Built on the "How it works" pieces rather than beside them: the same
+   segmented switch, the same numbered list, the same answer card with its
+   accent wash. Only what differs from a step list is set here. */
+.faq-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr)}
+/* A question is a sentence, not a two-word step label, so it wraps and the
+   number sits with the first line instead of floating in the middle. */
+.faq-qs button{align-items:start;padding-top:14px;padding-bottom:14px}
+.faq-qs .ways-t{line-height:1.4;white-space:normal}
+.faq-qs .ways-n{line-height:1.25}
+.faq-answer{align-items:stretch;grid-template-columns:minmax(0,1fr)}
+.faq-answer p{font-size:1.12rem;max-width:42ch}
 .faq-inline{display:none}
+
 @media (max-width:900px){
-  /* Three tabs do not fit on one line on a phone, and a tab half off the screen is a
-     tab nobody finds, so the row wraps and spans the width instead. */
-  .faq-head{display:block}
-  .faq-tabs{margin-top:16px}
-  .faq-tabs button{flex:1 1 auto;text-align:center}
-  .faq-body{grid-template-columns:1fr;gap:0}
+  /* One column, so the answer belongs under the question it answers. It keeps
+     the accent wash of the panel it replaces, so it still reads as an answer
+     rather than text that has come loose. */
+  .faq-grid{grid-template-columns:1fr;gap:0}
   .faq-answer{display:none}
-  .faq-inline{display:block;padding:2px 1rem 16px;color:var(--ink-soft);line-height:1.6}
+  .faq-inline{display:block;margin:8px 0 14px;padding:16px 18px;border-radius:14px;
+    background:color-mix(in oklab, var(--acc) 9%, var(--card))}
   .faq-inline[hidden]{display:none}
+  .faq-inline p{margin:0;font-size:1.02rem;line-height:1.6;color:var(--ink)}
+  .faq-qs{gap:4px}
+}
+@media (max-width:520px){
+  /* Three labels at the full size run off the edge of a phone, and a tab half off
+     the screen is a tab nobody finds. */
+  .segs button{padding:8px 10px;font-size:.78rem}
 }
 
 /* the chosen research group on the study form, in place of the search box */

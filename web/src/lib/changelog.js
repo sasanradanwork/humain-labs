@@ -6,8 +6,9 @@ export const SHIPPED = [
     date: "2026-12-08",
     title: "A fuller home page, and three fixes",
     body:
-      "The home page now carries the institutions behind the work between trending studies and how the platform works, and a set of " +
-      "answers to the questions people arrive with, grouped by whether you're taking part, running a study, or wondering about the money. " +
+      "The home page now names the services the platform runs on \u2014 point at any of them to see what it actually does here \u2014 and " +
+      "carries a set of answers to the questions people arrive with, grouped by whether you're taking part, running a study, or wondering " +
+      "about the money. Both are built from the same pieces as \"How it works\", so the page reads as one thing. " +
       "Alongside those: a passport said \"0 research groups\" for somebody plainly in one, because a visitor's copy of a group carries no " +
       "member list to count — the number now comes from the server. Every form had lost the spacing between its fields, which is why the " +
       "sign-in button sat flush on the password box. And a study can now be attached to a research group by typing its name rather than " +

@@ -323,54 +323,74 @@ function Doors() {
 }
 
 /**
- * The names behind the work, as a slow horizontal rail.
+ * The services the platform is actually built on, as a slow horizontal rail.
  *
- * It reads the same PARTNERS list the About page uses, so the two never drift apart, and
- * it ignores the placeholder rows that list ships with. Until those are filled in it
- * falls back to the institutions of the researchers actually listed here — true as it
- * stands, no logo files to licence, and it grows on its own as people register.
+ * Every name here does a job in the product — this is not a wall of logos standing in for
+ * credibility. Hovering, focusing or tapping one says which job, in the strip underneath
+ * rather than a floating tooltip: the rail clips what overflows it, and a line of text
+ * under the names is easier to read than a bubble over a moving target anyway.
+ *
+ * Names are set in the site's own type. To use a company's real mark instead, put the
+ * file they publish for the purpose in web/src/data/partners/ and add `logo` to its row
+ * below — the rail shows the image when there is one and the name when there isn't.
  *
  * The rail holds two copies of the list and slides the pair left by exactly one copy, so
- * the loop has no seam. It stops on hover and for anyone who has asked their system for
- * less motion, and it hides itself rather than limp along with three names.
+ * the loop has no seam. It stops the moment a pointer is over it.
  */
+const TECH = [
+  { name: "Stripe", role: "Checks that a researcher is who they say they are, before any study of theirs reaches a participant." },
+  { name: "Microsoft Azure", role: "Runs the site and holds the data, in the region the account is set up in." },
+  { name: "ROR", role: "The open register of research institutions. Every institution on a profile is matched against it." },
+  { name: "Crossref", role: "Where a publication's details come from when a researcher adds one by DOI." },
+  { name: "GitHub", role: "One of the ways in, for researchers who would rather not keep another password." },
+  { name: "Microsoft", role: "The other way in, for anyone with a work or university account." },
+];
+
 function Partners() {
-  const named = PARTNERS.map((p) => String(p.name || "").trim()).filter((n) => n && n !== "Partner name");
-  const names = named.length
-    ? named
-    : uniq(S.researchers.map((r) => String(r.institution || "").trim()).filter(Boolean)).sort((a, b) => a.localeCompare(b));
-  if (names.length < 4) return null;
-  // Enough to fill a wide screen twice over, so the rail is never half empty.
-  const run = names.length < 8 ? [...names, ...names] : names;
+  // Null until something is pointed at, so the strip can say what it is for first.
+  const [on, setOn] = useState(null);
+  const run = [...TECH, ...TECH];
+  const shown = on === null ? null : TECH[on % TECH.length];
+
+  const item = (t, i, key) => (
+    <button
+      type="button"
+      className={"prail-item" + (shown && shown.name === t.name ? " on" : "")}
+      key={key}
+      onMouseEnter={() => setOn(i)}
+      onFocus={() => setOn(i)}
+      onBlur={() => setOn(null)}
+      // Always set, never toggle: on a mouse the pointer has already set it, so a
+      // toggle here would turn off what the person just clicked on.
+      onClick={() => setOn(i)}
+      aria-describedby="prail-say"
+    >
+      {t.logo ? <img src={t.logo} alt={t.name} /> : t.name}
+    </button>
+  );
 
   return (
     <section className="home-sec prail-sec" aria-labelledby="partners-title">
-      <div className="prail-head">
-        <h2 className="h2big" id="partners-title" style={{ margin: 0 }}>
-          {named.length ? "Our partners" : "Where our researchers work"}
-        </h2>
-        <p className="soft" style={{ marginTop: 6, maxWidth: "58ch" }}>
-          {named.length
-            ? "Organisations we work with to put studies in front of the right people."
-            : `${plural(names.length, "institution", "institutions")} represented by researchers listed here. Every one is checked against the global research register before a profile goes live.`}
-        </p>
-      </div>
-      <div className="prail" role="list" aria-label="Institutions represented">
-        <div className="prail-track">
-          {run.map((n, i) => (
-            <span className="prail-item" role="listitem" key={n + i}>
-              {n}
-            </span>
-          ))}
-        </div>
-        <div className="prail-track" aria-hidden="true">
-          {run.map((n, i) => (
-            <span className="prail-item" key={"b" + n + i}>
-              {n}
-            </span>
-          ))}
+      <div className="ways-top">
+        <div>
+          <h2 className="h2big" id="partners-title">What the platform runs on</h2>
+          <p className="ways-tag">The services doing the work behind verification, payments and the site itself.</p>
         </div>
       </div>
+      <div className="prail" onMouseLeave={() => setOn(null)}>
+        <div className="prail-track">{run.map((t, i) => item(t, i % TECH.length, "a" + i))}</div>
+        <div className="prail-track" aria-hidden="true">{run.map((t, i) => item(t, i % TECH.length, "b" + i))}</div>
+      </div>
+      <p className="prail-say" id="prail-say" aria-live="polite">
+        {shown ? (
+          <>
+            <strong>{shown.name}</strong>
+            <span> {shown.role}</span>
+          </>
+        ) : (
+          <span className="soft">Hover or tap any of them to see what it does here.</span>
+        )}
+      </p>
     </section>
   );
 }
@@ -386,6 +406,10 @@ function Partners() {
 const FAQ = [
   {
     group: "Taking part",
+    seg: "Taking part",
+    c: "var(--blue)", tint: "var(--blue-tint)",
+    href: "#/studies",
+    cta: "Browse open studies",
     items: [
       {
         q: "What is HumAIn Labs?",
@@ -411,6 +435,10 @@ const FAQ = [
   },
   {
     group: "Running a study",
+    seg: "Running a study",
+    c: "var(--t1f)", tint: "var(--t1b)",
+    href: "#/auth?mode=register&as=researcher",
+    cta: "Set up a researcher profile",
     items: [
       {
         q: "Who can post a study?",
@@ -432,6 +460,10 @@ const FAQ = [
   },
   {
     group: "Money and payments",
+    seg: "The money",
+    c: "var(--green)", tint: "var(--green-tint)",
+    href: "#/about",
+    cta: "More about how we work",
     items: [
       {
         q: "When do participants get paid?",
@@ -451,58 +483,69 @@ const FAQ = [
 
 function Faq() {
   const [tab, setTab] = useState(0);
-  const [open, setOpen] = useState(0);
+  const [step, setStep] = useState(0);
   const group = FAQ[tab];
-  const current = group.items[Math.min(open, group.items.length - 1)];
+  const items = group.items;
+  const current = items[Math.min(step, items.length - 1)];
+
+  // The group swaps under a view transition where the browser has one, so the questions
+  // cross over rather than blink — the same move "How it works" makes.
+  const pick = (next) => {
+    if (next === tab) return;
+    const swap = () => flushSync(() => { setTab(next); setStep(0); });
+    if (document.startViewTransition && !reducedMotion()) document.startViewTransition(swap);
+    else swap();
+  };
+
+  const onKey = (e) => {
+    const go = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+    if (!go) return;
+    e.preventDefault();
+    const to = (step + go + items.length) % items.length;
+    setStep(to);
+    e.currentTarget.parentElement.parentElement.querySelectorAll("button")[to]?.focus();
+  };
 
   return (
-    <section className="home-sec faq" aria-labelledby="faq-title">
-      <div className="faq-head">
-        <h2 className="h2big" id="faq-title" style={{ margin: 0 }}>
-          Questions, answered
-        </h2>
-        <div className="faq-tabs" role="tablist" aria-label="Question groups">
+    <section className="home-sec faq-sec" aria-labelledby="faq-title">
+      <div className="ways-top">
+        <div>
+          <h2 className="h2big" id="faq-title">Questions, answered</h2>
+          <p className="ways-tag">The things people ask before they start. Pick the side you're on.</p>
+        </div>
+        <div className="segs" style={{ "--segs-n": FAQ.length, "--segs-i": tab }} role="tablist" aria-label="Question groups">
+          <span className="segs-pill" aria-hidden="true" />
           {FAQ.map((g, i) => (
-            <button
-              key={g.group}
-              type="button"
-              role="tab"
-              id={`faq-tab-${i}`}
-              aria-selected={i === tab}
-              aria-controls="faq-panel"
-              className={i === tab ? "on" : undefined}
-              onClick={() => {
-                setTab(i);
-                setOpen(0);
-              }}
-            >
-              {g.group}
+            <button key={g.group} type="button" role="tab" id={`faq-tab-${i}`} aria-selected={i === tab} aria-controls="faq-answer" onClick={() => pick(i)}>
+              {g.seg}
             </button>
           ))}
         </div>
       </div>
-      <div className="faq-body" id="faq-panel" role="tabpanel" aria-labelledby={`faq-tab-${tab}`}>
-        <ul className="faq-list">
-          {group.items.map((it, i) => (
-            <li key={it.q}>
-              <button
-                type="button"
-                className={i === open ? "on" : undefined}
-                aria-expanded={i === open}
-                onClick={() => setOpen(i)}
-              >
-                <span>{it.q}</span>
-                <Icon.chev />
+
+      <div className="ways faq-grid" style={{ "--acc": group.c, "--acc-tint": group.tint }}>
+        <ol className="ways-steps faq-qs" key={group.group}>
+          {items.map((it, i) => (
+            <li key={it.q} style={{ "--i": i }} className={i === step ? "on" : ""}>
+              <button type="button" aria-expanded={i === step} aria-controls="faq-answer" onClick={() => setStep(i)} onKeyDown={onKey}>
+                <span className="ways-n">{String(i + 1).padStart(2, "0")}</span>
+                <span className="ways-t">{it.q}</span>
               </button>
               {/* Narrow screens have no room for a second column, so the answer opens here. */}
-              <div className="faq-inline" hidden={i !== open}>
-                {it.a}
+              <div className="faq-inline" hidden={i !== step}>
+                <p>{it.a}</p>
               </div>
             </li>
           ))}
-        </ul>
-        <div className="faq-answer">
-          <p>{current.a}</p>
+        </ol>
+
+        <div className="ways-detail faq-answer" id="faq-answer" role="tabpanel" aria-labelledby={`faq-tab-${tab}`}>
+          <div className="ways-say">
+            <p key={group.group + step}>{current.a}</p>
+            <a className="btn btn-solid" href={group.href}>
+              {group.cta}
+            </a>
+          </div>
         </div>
       </div>
     </section>
