@@ -2207,19 +2207,15 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .page-hero{position:relative;isolation:isolate;overflow:hidden;margin-bottom:44px;
   padding:78px 24px 86px;text-align:center;color:#F4F7FF;
   background:#060A16 center/cover no-repeat}
-/* One wash doing three jobs: the header's navy at the very top so the two panels
-   meet without a seam, enough darkness through the middle to hold white text,
-   and the page's own colour at the foot so the band melts into what follows
-   rather than stopping at a line. Both ends are theme colours, so it works in
-   either theme without a second rule. */
+/* The header's navy at the very top so the two panels meet without a seam, then
+   enough darkness through the rest to hold white text. The foot is left alone:
+   the band ends where it ends. */
 .page-hero::after{content:"";position:absolute;inset:0;z-index:-1;
   background:linear-gradient(180deg,
     var(--navy) 0%,
     color-mix(in oklab, var(--navy) 62%, transparent) 7%,
-    rgba(6,10,22,.34) 22%,
-    rgba(6,10,22,.52) 62%,
-    color-mix(in oklab, var(--paper) 55%, transparent) 88%,
-    var(--paper) 100%)}
+    rgba(6,10,22,.34) 24%,
+    rgba(6,10,22,.56) 100%)}
 .page-hero-in{position:relative;max-width:620px;margin:0 auto}
 .page-hero h1{margin:0;font-size:clamp(1.9rem,4.4vw,2.7rem);letter-spacing:-.03em;color:inherit}
 .page-hero p{margin:14px auto 0;max-width:46ch;line-height:1.65;color:rgba(244,247,255,.78)}
