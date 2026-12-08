@@ -7,7 +7,7 @@ import { GroupCard, ResearcherCard, Toolbar, groupHref, researcherHref, lookingF
 import { AUTH, S, appCount, byId, canEditGroup, groupStudies, groupsOf, memberResearchers, role, setIntent } from "../lib/store.js";
 import { DAY_MS, fmtDate, FORMATS, gidKey, isOpen, makeHandle, matches, normCountry, OPENING_TYPES, plural, ROLE_SUGGESTIONS, sortName, today, uniq } from "../lib/util.js";
 import { Field, Form, SubmitButton, navigate, replaceRoute, useUI } from "../lib/ui.jsx";
-import { AuthorNames, ChoiceField, CountryField, InstitutionField, PersonSearch } from "../components/fields.jsx";
+import { AuthorNames, ChoiceField, CountryField, GroupSearch, InstitutionField, PersonSearch } from "../components/fields.jsx";
 import { ChangePassword } from "../components/account.jsx";
 import { HlgBadge } from "../components/hlg.jsx";
 import { Repeater, YearSpan } from "../components/repeater.jsx";
@@ -583,16 +583,11 @@ export function StudyEditor({ route, onDelete }) {
               <ChoiceField label="Field" name="field" options={FIELDS} required defaultValue={s.field} />
               <CountryField required defaultValue={s.country} />
             </div>
-            <Field label="Research group">
-              <select name="groupId" defaultValue={s.groupId || ""}>
-                <option value="">None</option>
-                {mine.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <GroupSearch
+              groups={mine}
+              defaultValue={s.groupId || ""}
+              hint={<div className="counter" style={{ textAlign: "left" }}>Optional. Leave it empty if the study isn't run by one of your groups.</div>}
+            />
             <div className="row2">
               <Field label="Format">
                 <select name="format" defaultValue={s.format || "Online"}>

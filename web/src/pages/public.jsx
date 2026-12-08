@@ -146,8 +146,10 @@ export function Home({ onApply, setStudyQuery }) {
             </div>
           )}
         </section>
+        <Partners />
         <Doors />
         <Money />
+        <Faq />
 
       </div>
     </>
@@ -314,6 +316,193 @@ function Doors() {
             </a>
           </div>
           <StepArt side={side} step={step} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The names behind the work, as a slow horizontal rail.
+ *
+ * It reads the same PARTNERS list the About page uses, so the two never drift apart, and
+ * it ignores the placeholder rows that list ships with. Until those are filled in it
+ * falls back to the institutions of the researchers actually listed here — true as it
+ * stands, no logo files to licence, and it grows on its own as people register.
+ *
+ * The rail holds two copies of the list and slides the pair left by exactly one copy, so
+ * the loop has no seam. It stops on hover and for anyone who has asked their system for
+ * less motion, and it hides itself rather than limp along with three names.
+ */
+function Partners() {
+  const named = PARTNERS.map((p) => String(p.name || "").trim()).filter((n) => n && n !== "Partner name");
+  const names = named.length
+    ? named
+    : uniq(S.researchers.map((r) => String(r.institution || "").trim()).filter(Boolean)).sort((a, b) => a.localeCompare(b));
+  if (names.length < 4) return null;
+  // Enough to fill a wide screen twice over, so the rail is never half empty.
+  const run = names.length < 8 ? [...names, ...names] : names;
+
+  return (
+    <section className="home-sec prail-sec" aria-labelledby="partners-title">
+      <div className="prail-head">
+        <h2 className="h2big" id="partners-title" style={{ margin: 0 }}>
+          {named.length ? "Our partners" : "Where our researchers work"}
+        </h2>
+        <p className="soft" style={{ marginTop: 6, maxWidth: "58ch" }}>
+          {named.length
+            ? "Organisations we work with to put studies in front of the right people."
+            : `${plural(names.length, "institution", "institutions")} represented by researchers listed here. Every one is checked against the global research register before a profile goes live.`}
+        </p>
+      </div>
+      <div className="prail" role="list" aria-label="Institutions represented">
+        <div className="prail-track">
+          {run.map((n, i) => (
+            <span className="prail-item" role="listitem" key={n + i}>
+              {n}
+            </span>
+          ))}
+        </div>
+        <div className="prail-track" aria-hidden="true">
+          {run.map((n, i) => (
+            <span className="prail-item" key={"b" + n + i}>
+              {n}
+            </span>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The questions people actually arrive with, grouped by who is asking.
+ *
+ * Three groups rather than one long list, because a participant and a researcher want
+ * different things and neither should have to read the other's half. On a wide screen the
+ * chosen question sits beside its answer; narrow, it opens underneath, which is the only
+ * shape that works when there is no room for two columns.
+ */
+const FAQ = [
+  {
+    group: "Taking part",
+    items: [
+      {
+        q: "What is HumAIn Labs?",
+        a: "A place to find research studies that pay, run by researchers whose identity and institution have been checked. You apply to the ones that fit, do the work, and get paid when the researcher confirms you finished.",
+      },
+      {
+        q: "Does it cost anything to join?",
+        a: "No. Taking part is free, and there is nothing to pay at any point. The money moves one way: from the researcher to you.",
+      },
+      {
+        q: "How do I know a study is real?",
+        a: "Only researchers who have verified both their identity and their institutional email can have a study shown to participants. Each profile carries a verification level you can see before you apply, and the institution is matched against the global research register.",
+      },
+      {
+        q: "What happens to my answers?",
+        a: "They go to the researcher running that study, and the terms they set out on the study page govern what happens next. We keep your application and the fact you completed it. Your contact details are never handed to anyone who hasn't accepted you onto a study.",
+      },
+      {
+        q: "Can I withdraw after applying?",
+        a: "Yes, at any point before you complete the work. A withdrawn application stops counting towards the study and nothing is held against you.",
+      },
+    ],
+  },
+  {
+    group: "Running a study",
+    items: [
+      {
+        q: "Who can post a study?",
+        a: "Anyone with a verified researcher profile. That means an identity check and an email at a recognised institution. Until both are done your studies stay visible to you alone.",
+      },
+      {
+        q: "How does verification work?",
+        a: "You search for your institution against the global research register, confirm an email at its domain, and verify your identity. Each step raises your level, and the level is shown on your public profile so participants know what has been checked.",
+      },
+      {
+        q: "Can I run a study as a group?",
+        a: "Yes. Create a research group, add the people in it, and attach a study to it when you post. The group gets a page of its own with its studies, openings and publications.",
+      },
+      {
+        q: "What if I add a colleague who doesn't agree?",
+        a: "They are asked, not told. Listing somebody as a supervisor or a group member sends them a request, and the link only appears on either profile once they accept it.",
+      },
+    ],
+  },
+  {
+    group: "Money and payments",
+    items: [
+      {
+        q: "When do participants get paid?",
+        a: "The researcher funds the study up front. We hold the money and release each participant's reward once the researcher confirms that person completed the work.",
+      },
+      {
+        q: "What is the rating for?",
+        a: "After a study the researcher rates the participant out of five for the quality of their work. A strong rating helps a participant stand out for future studies. The reward is paid either way — a rating is feedback, not a condition of payment.",
+      },
+      {
+        q: "What if a researcher never confirms?",
+        a: "Get in touch and we will look at it. We hold the money precisely so that a study going quiet is not the same as a participant going unpaid.",
+      },
+    ],
+  },
+];
+
+function Faq() {
+  const [tab, setTab] = useState(0);
+  const [open, setOpen] = useState(0);
+  const group = FAQ[tab];
+  const current = group.items[Math.min(open, group.items.length - 1)];
+
+  return (
+    <section className="home-sec faq" aria-labelledby="faq-title">
+      <div className="faq-head">
+        <h2 className="h2big" id="faq-title" style={{ margin: 0 }}>
+          Questions, answered
+        </h2>
+        <div className="faq-tabs" role="tablist" aria-label="Question groups">
+          {FAQ.map((g, i) => (
+            <button
+              key={g.group}
+              type="button"
+              role="tab"
+              id={`faq-tab-${i}`}
+              aria-selected={i === tab}
+              aria-controls="faq-panel"
+              className={i === tab ? "on" : undefined}
+              onClick={() => {
+                setTab(i);
+                setOpen(0);
+              }}
+            >
+              {g.group}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="faq-body" id="faq-panel" role="tabpanel" aria-labelledby={`faq-tab-${tab}`}>
+        <ul className="faq-list">
+          {group.items.map((it, i) => (
+            <li key={it.q}>
+              <button
+                type="button"
+                className={i === open ? "on" : undefined}
+                aria-expanded={i === open}
+                onClick={() => setOpen(i)}
+              >
+                <span>{it.q}</span>
+                <Icon.chev />
+              </button>
+              {/* Narrow screens have no room for a second column, so the answer opens here. */}
+              <div className="faq-inline" hidden={i !== open}>
+                {it.a}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="faq-answer">
+          <p>{current.a}</p>
         </div>
       </div>
     </section>

@@ -210,3 +210,109 @@ export function PersonSearch({ label, placeholder = "Search by name or @handle",
     </Field>
   );
 }
+
+/**
+ * Picking a research group by typing its name, rather than opening a list of them.
+ *
+ * A dropdown is fine for a handful and tiring for a lab that runs twenty; the search
+ * reads the same either way. One group is chosen at a time, so the chosen one replaces
+ * the search box and the hidden input is what the form actually submits — the field
+ * behaves like the <select> it replaces as far as the form is concerned.
+ */
+export function GroupSearch({ label = "Research group", name = "groupId", groups, defaultValue = "", hint, placeholder = "Search your groups by name" }) {
+  const [picked, setPicked] = useState(() => groups.find((g) => g.id === defaultValue) || null);
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [cursor, setCursor] = useState(0);
+  const needle = q.trim().toLowerCase();
+  const hits = (needle ? groups.filter((g) => [g.name, g.institution, g.field].some((f) => String(f || "").toLowerCase().includes(needle))) : groups)
+    .sort((a, b) => {
+      const rank = (g) => (String(g.name || "").toLowerCase().startsWith(needle) ? 0 : 1);
+      return rank(a) - rank(b) || String(a.name).localeCompare(String(b.name));
+    })
+    .slice(0, 6);
+
+  const choose = (g) => {
+    setPicked(g || null);
+    setQ("");
+    setOpen(false);
+    setCursor(0);
+  };
+
+  return (
+    <Field label={label} hint={hint}>
+      <input type="hidden" name={name} value={picked ? picked.id : ""} />
+      {picked ? (
+        <div className="gpick">
+          <span className="gpick-who">
+            <strong>{picked.name}</strong>
+            <span className="small soft">{picked.institution}</span>
+          </span>
+          <button type="button" className="link small" onClick={() => choose(null)}>
+            Change
+          </button>
+        </div>
+      ) : (
+        <div className="psearch">
+          <input
+            value={q}
+            maxLength="80"
+            placeholder={groups.length ? placeholder : "You're not in any groups yet"}
+            autoComplete="off"
+            role="combobox"
+            aria-expanded={open && hits.length > 0}
+            aria-autocomplete="list"
+            disabled={!groups.length}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setOpen(true);
+              setCursor(0);
+            }}
+            onFocus={() => setOpen(true)}
+            // A click on a result would otherwise be lost to the blur that precedes it.
+            onBlur={() => setTimeout(() => setOpen(false), 120)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                setOpen(true);
+                setCursor((c) => (hits.length ? (c + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length : 0));
+              } else if (e.key === "Enter") {
+                // Enter would otherwise submit the whole study form.
+                e.preventDefault();
+                choose(hits[cursor]);
+              } else if (e.key === "Escape") {
+                setOpen(false);
+              }
+            }}
+          />
+          {open && hits.length > 0 && (
+            <ul className="psearch-list" role="listbox">
+              {hits.map((g, i) => (
+                <li key={g.id}>
+                  <button
+                    type="button"
+                    className={i === cursor ? "on" : undefined}
+                    role="option"
+                    aria-selected={i === cursor}
+                    onMouseEnter={() => setCursor(i)}
+                    onClick={() => choose(g)}
+                  >
+                    <span className="psearch-who">
+                      <strong>{g.name}</strong>
+                      <span className="small soft">{g.institution}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {open && needle && !hits.length && (
+            <ul className="psearch-list">
+              <li className="psearch-none">No group of yours matches that.</li>
+            </ul>
+          )}
+        </div>
+      )}
+    </Field>
+  );
+}

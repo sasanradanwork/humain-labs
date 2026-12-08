@@ -117,8 +117,16 @@ export function Form({ onSubmit, children, className, id }) {
     }
   }
   return (
-    <form id={id} className={className} noValidate onSubmit={submit} data-busy={busy ? "1" : undefined}>
-      <fieldset style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }} disabled={busy}>
+    <form id={id} noValidate onSubmit={submit} data-busy={busy ? "1" : undefined}>
+      {/*
+        The layout class belongs on the fieldset, not the form.
+        The fieldset is here so everything can be disabled while a submit is in flight,
+        and it is what the fields are actually children of. A grid class on the form
+        spaced the form against its one child — the fieldset — and left every field inside
+        butted against the next, which is why the sign-in button sat flush on the password
+        box. Putting the class where the children are is the whole fix.
+      */}
+      <fieldset className={className} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }} disabled={busy}>
         {children}
       </fieldset>
     </form>

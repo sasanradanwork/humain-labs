@@ -6,7 +6,7 @@ import { HlgBadge } from "../components/hlg.jsx";
 import { CardPattern } from "../components/guilloche.jsx";
 import { InterestGraph } from "../components/interests.jsx";
 import { CareerSpans, PercentileTicks, PointsCurves, PointsMix, PubFigures, ordinal } from "../components/charts.jsx";
-import { AUTH, S, byId, groupsOf, role } from "../lib/store.js";
+import { AUTH, S, byId, groupCountOf, groupsOf, role } from "../lib/store.js";
 import { supervisionAgreed } from "../lib/backends.js";
 import { DISCIPLINES, PUB_KINDS } from "../lib/lists.js";
 import { fmtDate, gidKey, isOpen, plural, pubKind } from "../lib/util.js";
@@ -906,7 +906,7 @@ export function ResearcherPage({ id, own: ownPage = false, onVerify, onScholar }
           {/* What the record amounts to, in one line: what they run and when they joined. */}
           <div className="ppt-facts">
             <span>
-              <Icon.people /> {plural(gs.length, "research group", "research groups")}
+              <Icon.people /> {plural(groupCountOf(r), "research group", "research groups")}
             </span>
             <span>
               <Icon.lab /> {plural(theirStudies.length, "study", "studies")}

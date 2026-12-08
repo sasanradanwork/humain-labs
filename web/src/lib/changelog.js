@@ -3,6 +3,17 @@
 
 export const SHIPPED = [
   {
+    date: "2026-12-08",
+    title: "A fuller home page, and three fixes",
+    body:
+      "The home page now carries the institutions behind the work between trending studies and how the platform works, and a set of " +
+      "answers to the questions people arrive with, grouped by whether you're taking part, running a study, or wondering about the money. " +
+      "Alongside those: a passport said \"0 research groups\" for somebody plainly in one, because a visitor's copy of a group carries no " +
+      "member list to count — the number now comes from the server. Every form had lost the spacing between its fields, which is why the " +
+      "sign-in button sat flush on the password box. And a study can now be attached to a research group by typing its name rather than " +
+      "hunting through a list.",
+  },
+  {
     date: "2026-12-05",
     title: "Fixed: a deleted profile left its email address taken",
     body:

@@ -55,6 +55,14 @@ Deleting a profile closes the login behind it (`forgetAccount` in `api/src/lib/h
 
 Two invariants keep accounts apart, in the API rather than the page. `myResearcher` refuses a principal with no user id — seeded profiles carry an empty one, so a blank lookup could otherwise match a stranger's record — and checks that what came back really is the caller's. `putProfile` refuses outright, with a 409, if the record a save would land on belongs to another account. Neither has fired in testing; they are there because a profile quietly saved onto somebody else's record is not a bug you can find after the fact.
 
+## Group counts on a profile
+
+A visitor's copy of a group carries a member count and no names, deliberately: who is in a lab is shown to signed-in researchers, not to anyone who finds the page. That left the passport counting an absent list and printing "0 research groups" for somebody plainly in one — wrong rather than merely unknown. `publicData` now sends `groupCounts`, a researcher id to public-group tally, and `groupCountOf` in `web/src/lib/store.js` prefers a count made from groups the viewer actually holds, falling back to that number. Private groups are left out of it, so the figure never says more than the page would.
+
+## Form spacing
+
+`Form` wraps its children in a `<fieldset>` so everything can be disabled while a submit is in flight. The layout class went on the `<form>`, which meant a grid gap spaced the form against its only child — the fieldset — while the fields inside sat flush against each other. The class goes on the fieldset now. It is worth knowing because the symptom shows up as one specific thing looking wrong (a button touching an input) when the cause covers every form on the site.
+
 ## Publication stats
 
 A profile shows five publication figures: publications, citations, h-index, i10-index, and output in the last three years. Each one carries a bar scaled against the highest figure among researchers on the platform, so they can be compared.

@@ -105,6 +105,12 @@ const researcherFor = (r, meId) => ({
 });
 // Public group pages, as seen by anyone: no member list, owner id or review notes. Members are counted only.
 const publicGroup = ({ members, ownerId, deputyId, review, citations, ...g }) => ({ ...g, memberCount: (members || []).length });
+/** How many of these groups each researcher is in, as { researcherId: count }. */
+function countGroups(groups) {
+  const n = {};
+  for (const g of groups) for (const m of g.members || []) if (m.researcherId) n[m.researcherId] = (n[m.researcherId] || 0) + 1;
+  return n;
+}
 function canEditGroup(g, researcherId) {
   return !!researcherId && (g.ownerId === researcherId || (g.members || []).some((m) => m.researcherId === researcherId && m.canEdit));
 }
@@ -127,6 +133,14 @@ async function publicData({ repo, now = Date.now() }) {
   const openStudies = studies.filter((s) => rById.get(s.researcherId)?.verified && isOpen(s, now));
   return ok({
     groups: groups.filter((g) => g.visibility === "public").map(publicGroup),
+    // How many public groups each researcher belongs to, keyed by researcher id.
+    //
+    // A visitor's copy of a group carries a member count and no names, on purpose. That
+    // leaves the passport with nothing to count, so it used to read "0 research groups"
+    // for somebody plainly in one — a confident wrong answer rather than a missing one.
+    // The number comes from the server instead, which says what the passport needs to
+    // say without saying who else is in the room.
+    groupCounts: countGroups(groups.filter((g) => g.visibility === "public")),
     // Researchers who chose to be listed publicly, exactly as public groups are. Their
     // email stays behind the sign-in, because a public profile is not an invitation to
     // be mailed by anyone who finds the page.

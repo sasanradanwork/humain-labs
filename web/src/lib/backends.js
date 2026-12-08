@@ -825,6 +825,8 @@ function azureBackend() {
       // A researcher's fuller list comes from refreshMe.
       publicGroups = d.groups || [];
       publicResearchers = d.researchers || [];
+      // The passport's group count, for the copies of a group that carry no members.
+      S.groupCounts = d.groupCounts || {};
       // Every verified researcher's totals, for the leaderboard. Private rows carry no
       // more than a name, an institution and the scores.
       S.ranked = d.ranked || [];

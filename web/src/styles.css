@@ -2127,3 +2127,68 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .notlisted strong{display:block;margin-bottom:2px}
 .notlisted p{margin:0;font-size:.9rem;line-height:1.5;color:var(--ink-soft)}
 .notlisted .btn{flex:none}
+
+/* partners rail ----------------------------------------------------------
+   Two identical tracks side by side; the pair slides left by exactly one
+   track's width and snaps back, so the join never shows. Masked at both
+   ends so names arrive and leave rather than being cut off. */
+.prail-head{margin-bottom:22px}
+.prail{display:flex;width:100%;overflow:hidden;gap:0;padding:6px 0;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent)}
+.prail-track{display:flex;align-items:center;gap:56px;padding-right:56px;flex:none;
+  animation:prail 46s linear infinite}
+.prail:hover .prail-track{animation-play-state:paused}
+.prail-item{white-space:nowrap;font-size:1.05rem;letter-spacing:-.01em;font-weight:600;
+  color:var(--ink-soft);opacity:.8}
+@keyframes prail{from{transform:translateX(0)}to{transform:translateX(-100%)}}
+@media (prefers-reduced-motion:reduce){
+  .prail{-webkit-mask-image:none;mask-image:none;overflow-x:auto;scrollbar-width:thin}
+  .prail-track{animation:none}
+  .prail-track[aria-hidden="true"]{display:none}
+}
+
+/* FAQ --------------------------------------------------------------------
+   Question list on the left, the chosen answer beside it. Below 900px there
+   is no room for the second column, so the answer opens under its question
+   and the panel is dropped. */
+.faq-head{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;margin-bottom:22px}
+.faq-tabs{display:flex;flex-wrap:wrap;gap:4px;background:var(--wash);padding:4px;border-radius:12px}
+.faq-tabs button{font:inherit;font-size:.85rem;border:0;background:none;color:var(--ink-soft);
+  padding:.45rem .85rem;border-radius:9px;cursor:pointer;white-space:nowrap}
+.faq-tabs button:hover{color:var(--ink)}
+.faq-tabs button.on{background:var(--card);color:var(--ink);font-weight:600}
+.faq-body{display:grid;grid-template-columns:1.05fr .95fr;gap:28px;align-items:start}
+.faq-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.faq-list > li{margin:0}
+.faq-list button{display:flex;justify-content:space-between;align-items:center;gap:14px;width:100%;
+  font:inherit;text-align:left;border:0;cursor:pointer;background:none;color:var(--ink-soft);
+  padding:.95rem 1rem;border-radius:12px;transition:background .15s ease,color .15s ease}
+.faq-list button:hover{background:var(--wash);color:var(--ink)}
+.faq-list button svg{flex:none;transition:transform .2s ease;opacity:.6}
+.faq-list button.on{background:var(--blue);color:var(--on-blue);font-weight:600}
+.faq-list button.on svg{transform:rotate(-90deg);opacity:1}
+.faq-answer{background:var(--wash);border-radius:16px;padding:26px 28px;min-height:170px}
+.faq-answer p{margin:0;font-size:1.02rem;line-height:1.6}
+.faq-inline{display:none}
+@media (max-width:900px){
+  /* Three tabs do not fit on one line on a phone, and a tab half off the screen is a
+     tab nobody finds, so the row wraps and spans the width instead. */
+  .faq-head{display:block}
+  .faq-tabs{margin-top:16px}
+  .faq-tabs button{flex:1 1 auto;text-align:center}
+  .faq-body{grid-template-columns:1fr;gap:0}
+  .faq-answer{display:none}
+  .faq-inline{display:block;padding:2px 1rem 16px;color:var(--ink-soft);line-height:1.6}
+  .faq-inline[hidden]{display:none}
+}
+
+/* the chosen research group on the study form, in place of the search box */
+.gpick{display:flex;justify-content:space-between;align-items:center;gap:12px;
+  background:var(--field);border-radius:10px;padding:.5rem .7rem}
+.gpick-who{min-width:0;display:grid}
+.gpick-who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* The primary action is not another field: at the stack's 12px it reads as
+   attached to the input above it, so it is given a little room of its own. */
+.stack > button[type="submit"]{margin-top:6px}

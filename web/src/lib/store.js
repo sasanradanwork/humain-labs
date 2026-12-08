@@ -5,7 +5,7 @@ import { normCountry } from "./util.js";
 
 // appsVersion moves whenever applications change, so the applicants table reloads.
 // notifications are things waiting on an answer from the person signed in.
-export const S = { researchers: [], ranked: [], baseline: null, participants: [], groups: [], studies: [], applications: [], photos: [], accounts: [], myApps: [], notifications: [], appsVersion: 0, stats: { total: 0, byCountry: {}, byStudy: {} } };
+export const S = { researchers: [], ranked: [], baseline: null, participants: [], groups: [], groupCounts: {}, studies: [], applications: [], photos: [], accounts: [], myApps: [], notifications: [], appsVersion: 0, stats: { total: 0, byCountry: {}, byStudy: {} } };
 export const AUTH = { user: null, researcher: null, participant: null, stats: null };
 
 // A participant's own record, worked out from their applications. Mirrors participantStats on the server:
@@ -124,6 +124,21 @@ export const studyGroupName = (s) => (s.groupId && (byId("groups", s.groupId)?.n
 export const groupStudies = (g) => S.studies.filter((s) => s.groupId === g.id);
 export const groupsOf = (rid) => S.groups.filter((g) => (g.members || []).some((m) => m.researcherId === rid));
 export const memberResearchers = (g) => (g.members || []).map((m) => ({ ...m, r: byId("researchers", m.researcherId) })).filter((m) => m.r);
+/**
+ * How many research groups someone is in.
+ *
+ * A signed-in researcher holds the groups whole, so they can be counted here, and that
+ * count includes any private group the person can see. A visitor's copy carries a member
+ * count and no names, by design — so there is nothing local to count, and the figure the
+ * server sent with the page is used instead. Counting the empty list would have given a
+ * confident "0 research groups" for somebody plainly in one, which is what this fixes.
+ */
+export const groupCountOf = (r) => {
+  if (!r) return 0;
+  const known = groupsOf(r.id).length;
+  if (known) return known;
+  return Number.isFinite(S.groupCounts?.[r.id]) ? S.groupCounts[r.id] : 0;
+};
 export const applied = (studyId) => S.myApps.some((a) => a.studyId === studyId);
 export const appCount = (studyId) => S.stats.byStudy[studyId] || 0;
 export const canEditGroup = (g) => {

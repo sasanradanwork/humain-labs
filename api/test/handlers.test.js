@@ -2033,3 +2033,36 @@ test("closing an account removes everything held under it", async () => {
   assert.equal(refused.status, 409);
   assert.match(refused.json.error, /Microsoft or GitHub/);
 });
+
+test("a visitor is told how many groups someone is in, without being told who else is", async () => {
+  const repo = fresh();
+  const lead = await verifiedProfile(repo, "u-lead", { name: "Gia Lead", handle: "gialead", visibility: "public" });
+  const mate = await verifiedProfile(repo, "u-mate", { name: "Sam Mate", handle: "sammate", visibility: "public" });
+  const open = await H.createGroup({
+    repo, principal: user("u-lead"),
+    body: { name: "Open Lab", institution: "Arden", country: "United Kingdom", field: "Computer science", email: "l@a.ac.uk", summary: "A lab.", about: "We study things at a lab.", visibility: "public", members: [{ researcherId: mate.id, role: "Member" }] },
+  });
+  assert.ok(open.json.id);
+
+  const pub = (await H.publicData({ repo })).json;
+  const g = pub.groups.find((x) => x.name === "Open Lab");
+
+  // The names stay behind the sign-in, as they always have.
+  assert.equal(g.members, undefined, "a visitor's copy carries no member list");
+  assert.equal(g.memberCount, 2);
+
+  // But the passport can still say how many groups each person is in. Counting the
+  // (absent) members client-side gave a confident "0 research groups" for somebody
+  // plainly in one, which is what this count replaces.
+  assert.equal(pub.groupCounts[lead.id], 1, "the lead is counted, not just listed members");
+  assert.equal(pub.groupCounts[mate.id], 1);
+
+  // A private group is not counted, so the number never says more than the page does.
+  await H.createGroup({
+    repo, principal: user("u-lead"),
+    body: { name: "Quiet Lab", institution: "Arden", country: "United Kingdom", field: "Computer science", email: "q@a.ac.uk", summary: "A lab.", about: "We study things quietly here.", visibility: "private" },
+  });
+  const after = (await H.publicData({ repo })).json;
+  assert.equal(after.groups.some((x) => x.name === "Quiet Lab"), false);
+  assert.equal(after.groupCounts[lead.id], 1, "a private group stays out of the public count");
+});
