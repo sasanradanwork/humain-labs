@@ -4884,7 +4884,8 @@
       "endDate": "2027-02-08",
       "participantsWanted": 12,
       "rewardEach": 20,
-      "budget": 300.0
+      "budget": 300.0,
+      "cover": "finance-charts"
     },
     {
       "id": "s2",
@@ -4911,7 +4912,8 @@
       "endDate": "2027-01-24",
       "participantsWanted": 20,
       "rewardEach": 15,
-      "budget": 375.0
+      "budget": 375.0,
+      "cover": "data-identity"
     },
     {
       "id": "s3",
@@ -4938,7 +4940,8 @@
       "endDate": "2027-02-19",
       "participantsWanted": 30,
       "rewardEach": 10,
-      "budget": 375.0
+      "budget": 375.0,
+      "cover": "medical-scans"
     },
     {
       "id": "s5",
@@ -4965,7 +4968,8 @@
       "endDate": "2027-01-27",
       "participantsWanted": 16,
       "rewardEach": 25,
-      "budget": 500.0
+      "budget": 500.0,
+      "cover": "code-screen"
     },
     {
       "id": "s6",
@@ -4992,7 +4996,8 @@
       "endDate": "2027-02-28",
       "participantsWanted": 24,
       "rewardEach": 12,
-      "budget": 360.0
+      "budget": 360.0,
+      "cover": "railway"
     },
     {
       "id": "s4",
@@ -5019,7 +5024,8 @@
       "endDate": "2027-02-26",
       "participantsWanted": 40,
       "rewardEach": 8,
-      "budget": 400.0
+      "budget": 400.0,
+      "cover": "robot-human-hands"
     },
     {
       "id": "s-closed",
@@ -5046,7 +5052,8 @@
       "endDate": "2026-12-24",
       "participantsWanted": 18,
       "rewardEach": 30,
-      "budget": 675.0
+      "budget": 675.0,
+      "cover": "finance-charts"
     }
   ],
   "groups": [

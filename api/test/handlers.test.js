@@ -2073,30 +2073,66 @@ test("a study can only carry a picture we actually have, and the web and API cop
     .readFileSync(path.join(__dirname, "../../web/src/lib/covers.js"), "utf8")
     .replace(/export (const|function)/g, "$1");
   const ctx = {};
-  vm.runInNewContext(src + ";__out = { ids: COVER_IDS, hits: (q) => searchCovers(q).map((c) => c.id), ok: isCover };", ctx);
+  vm.runInNewContext(src + ";__out = { ids: COVER_IDS, hits: (q, n) => searchCovers(q, n).map((c) => c.id), src: coverSrc };", ctx);
   const api = require("../src/lib/covers");
+  const { FIELDS } = require("../src/lib/lists");
+  const ALL = api.COVERS.length;
 
   // The two copies hold the same pictures and rank a search the same way.
-  assert.deepEqual(JSON.parse(JSON.stringify(ctx.__out.ids)), api.COVER_IDS);
-  for (const q of ["robot", "ai", "online", "network", "human computer interaction", "zzz", ""]) {
+  //
+  // When this fails it is almost always because one of the two files was updated and the
+  // other was not, so say which rather than printing two long arrays and leaving the
+  // reader to spot the difference.
+  const web = JSON.parse(JSON.stringify(ctx.__out.ids));
+  if (web.length !== api.COVER_IDS.length) {
+    const [behind, ahead] = web.length < api.COVER_IDS.length ? ["web/src/lib/covers.js", "api/src/lib/covers.js"] : ["api/src/lib/covers.js", "web/src/lib/covers.js"];
+    assert.fail(
+      `The two copies of the picture catalogue have drifted: ${behind} has ${Math.min(web.length, api.COVER_IDS.length)} ` +
+        `pictures and ${ahead} has ${Math.max(web.length, api.COVER_IDS.length)}. They are mirrors of each other and have to be ` +
+        `changed together \u2014 copy ${ahead} over ${behind}, keeping the first two lines of each (one is CommonJS, the other ` +
+        `uses export), and run the tests again.`
+    );
+  }
+  assert.deepEqual(web, api.COVER_IDS, "the two copies list the same pictures in the same order");
+  for (const q of ["robot", "ai", "online", "brain", "Medicine", "Public health", "transport", "zzz", ""]) {
     assert.deepEqual(
-      JSON.parse(JSON.stringify(ctx.__out.hits(q))),
-      api.searchCovers(q).map((c) => c.id),
+      JSON.parse(JSON.stringify(ctx.__out.hits(q, ALL))),
+      api.searchCovers(q, ALL).map((c) => c.id),
       `search for "${q}" should agree`
     );
   }
+  assert.equal(ctx.__out.src("railway"), api.coverSrc("railway"));
 
-  // Tags are there to be typed at, so the words someone would actually use must land.
-  assert.deepEqual(api.searchCovers("robot").map((c) => c.id), ["robot-human-hands"]);
-  assert.deepEqual(api.searchCovers("internet").map((c) => c.id), ["network-cables"]);
+  // Every discipline a study can be filed under finds a picture. Somebody choosing
+  // "Linguistics" should not open the picker to nothing.
+  for (const f of FIELDS) {
+    if (f === "Other") continue;
+    assert.ok(api.searchCovers(f).length > 0, `${f} should match at least one picture`);
+  }
+  // And every picture is reachable by typing, not just by being in the list.
+  for (const c of api.COVERS) {
+    assert.ok(api.searchCovers(c.label, ALL).some((h) => h.id === c.id), `${c.id} should be findable by its own label`);
+    const own = c.tags.find((t) => !FIELDS.includes(t));
+    assert.ok(api.searchCovers(own, ALL).some((h) => h.id === c.id), `${c.id} should be findable by "${own}"`);
+  }
+
+  // The words someone would actually use land on the right picture.
+  assert.equal(api.searchCovers("robot")[0].id, "robot-human-hands");
+  assert.equal(api.searchCovers("internet")[0].id, "network-cables");
+  assert.equal(api.searchCovers("mri")[0].id, "medical-scans");
+  assert.equal(api.searchCovers("commute")[0].id, "railway");
   assert.equal(api.searchCovers("qwertyuiop").length, 0);
-  // Every picture is reachable by something other than its own id.
-  for (const c of api.COVERS) assert.ok(api.searchCovers(c.tags[0]).some((h) => h.id === c.id), `${c.id} should be findable by "${c.tags[0]}"`);
 
   // A card draws whatever the study names, so anything we do not recognise is refused
-  // rather than stored and drawn later.
+  // rather than stored and drawn later, and never turned into a path.
   for (const bad of ["../../etc/passwd", "https://example.com/x.png", "<script>", "", null, undefined, 0]) {
     assert.equal(api.isCover(bad), false, `${JSON.stringify(bad)} should not be a picture`);
+    assert.equal(api.coverSrc(bad), null, `${JSON.stringify(bad)} should have no path`);
+  }
+  // The files the catalogue promises are actually there to serve.
+  for (const c of api.COVERS) {
+    const f = path.join(__dirname, "../../web/public/img/covers", c.id + ".webp");
+    assert.ok(fs.existsSync(f), `${c.id}.webp should exist in web/public/img/covers`);
   }
 
   const repo = fresh();
