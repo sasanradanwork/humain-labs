@@ -2136,27 +2136,42 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 /* partners rail ----------------------------------------------------------
    Two identical tracks side by side; the pair slides left by exactly one
    track's width and snaps back, so the join never shows. Masked at both ends
-   so names arrive and leave rather than being cut off. What each one does is
+   so marks arrive and leave rather than being cut off. What each one does is
    said in the strip below, which is outside the rail and so never clipped. */
-.prail-head{margin-bottom:22px}
-.prail{display:flex;width:100%;overflow:hidden;margin-top:20px;padding:10px 0;
-  -webkit-mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);
-  mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
-.prail-track{display:flex;align-items:center;gap:14px;padding-right:14px;flex:none;
-  animation:prail 52s linear infinite}
+.prail{display:flex;width:100%;overflow:hidden;margin-top:20px;padding:4px 0;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.prail-track{display:flex;align-items:center;gap:16px;padding-right:16px;flex:none;
+  animation:prail 48s linear infinite}
 .prail:hover .prail-track,.prail:focus-within .prail-track{animation-play-state:paused}
-.prail-item{appearance:none;border:0;background:transparent;font:inherit;cursor:pointer;
-  white-space:nowrap;font-size:1.3rem;font-weight:700;letter-spacing:-.025em;
-  color:var(--ink-soft);opacity:.65;padding:10px 20px;border-radius:12px;
-  transition:opacity .2s ease,color .2s ease,background .2s ease}
-.prail-item img{display:block;height:28px;width:auto}
-.prail-item:hover,.prail-item.on{opacity:1;color:var(--ink);background:var(--wash)}
-.prail-item:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+/* The marks sit straight on the page, drawn as one flat colour so a row of
+   six different brand palettes reads as one row rather than six. The artwork
+   is untouched: the colour is a filter over it, which is reversed for the
+   dark theme so the same files serve both. */
+.prail-item{appearance:none;border:0;background:none;cursor:pointer;flex:none;
+  padding:12px 30px;display:flex;align-items:center;justify-content:center;
+  transition:opacity .22s ease,transform .22s ease}
+.prail-item img{display:block;height:auto;
+  filter:brightness(0) saturate(100%);opacity:.42;
+  transition:opacity .22s ease}
+.prail-item:hover img,.prail-item.on img{opacity:.92}
+.prail-item:hover,.prail-item.on{transform:translateY(-2px)}
+.prail-item:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-radius:10px}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .prail-item img{filter:brightness(0) invert(1);opacity:.5}
+  :root:not([data-theme="light"]) .prail-item:hover img,
+  :root:not([data-theme="light"]) .prail-item.on img{opacity:1}
+}
+:root[data-theme="dark"] .prail-item img{filter:brightness(0) invert(1);opacity:.5}
+:root[data-theme="dark"] .prail-item:hover img,
+:root[data-theme="dark"] .prail-item.on img{opacity:1}
+
 @keyframes prail{from{transform:translateX(0)}to{transform:translateX(-100%)}}
 
 /* What the one you are pointing at does. Fixed height, so nothing below it
    jumps about as the line changes. */
-.prail-say{margin:14px 0 0;min-height:3.2em;font-size:1rem;line-height:1.6;max-width:62ch}
+.prail-say{margin:16px 0 0;min-height:3.2em;font-size:1rem;line-height:1.6;max-width:62ch}
 .prail-say strong{color:var(--ink)}
 .prail-say span{color:var(--ink-soft)}
 
@@ -2164,42 +2179,108 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
   .prail{-webkit-mask-image:none;mask-image:none;overflow-x:auto;scrollbar-width:thin}
   .prail-track{animation:none}
   .prail-track[aria-hidden="true"]{display:none}
+  .prail-item{transition:none}
 }
 @media (max-width:700px){
-  .prail-item{font-size:1.12rem;padding:9px 14px}
-  .prail-say{min-height:4.4em;font-size:.95rem}
+  .prail-item{padding:10px 18px}
+  .prail-say{min-height:4.6em;font-size:.95rem}
 }
 
-/* FAQ --------------------------------------------------------------------
-   Built on the "How it works" pieces rather than beside them: the same
-   segmented switch, the same numbered list, the same answer card with its
-   accent wash. Only what differs from a step list is set here. */
-.faq-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr)}
-/* A question is a sentence, not a two-word step label, so it wraps and the
-   number sits with the first line instead of floating in the middle. */
-.faq-qs button{align-items:start;padding-top:14px;padding-bottom:14px}
-.faq-qs .ways-t{line-height:1.4;white-space:normal}
-.faq-qs .ways-n{line-height:1.25}
-.faq-answer{align-items:stretch;grid-template-columns:minmax(0,1fr)}
-.faq-answer p{font-size:1.12rem;max-width:42ch}
-.faq-inline{display:none}
+/* Questions, answered ----------------------------------------------------
+   Deliberately not the shape of "How it works": no segmented switch, no
+   numbered steps, no panel alongside. A standing left column states what the
+   section is and where to go if it misses, and the questions are plain rules
+   that open in place on the right. One accent, carried by a bar that slides
+   to whichever question is open. */
+.qa{display:grid;grid-template-columns:minmax(0,.78fr) minmax(0,1.22fr);gap:56px;align-items:start}
+.qa-aside{position:sticky;top:96px}
+.qa-aside h2{margin:0;line-height:1.1}
+.qa-lede{margin:14px 0 0;color:var(--ink-soft);font-size:1rem;line-height:1.65;max-width:34ch}
+.qa-more{margin:18px 0 0;font-size:.92rem;color:var(--ink-soft)}
+.qa-more a{color:var(--blue);font-weight:600}
 
+/* Quiet text filters, with the count each one holds. A rule under the chosen
+   one, not a pill: the switch on this page is already spoken for. */
+.qa-filters{display:flex;flex-wrap:wrap;gap:4px 26px;margin:0 0 6px;
+  border-bottom:1px solid var(--line)}
+.qa-filters button{appearance:none;border:0;background:none;font:inherit;font-size:.92rem;
+  font-weight:600;color:var(--ink-soft);cursor:pointer;padding:0 0 12px;display:flex;
+  align-items:baseline;gap:7px;position:relative;transition:color .18s ease}
+.qa-filters button::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;
+  background:var(--blue);border-radius:2px;transform:scaleX(0);transform-origin:left;
+  transition:transform .26s cubic-bezier(.2,.8,.3,1)}
+.qa-filters button:hover{color:var(--ink)}
+.qa-filters button.on{color:var(--ink)}
+.qa-filters button.on::after{transform:scaleX(1)}
+.qa-count{font-size:.72rem;font-weight:700;color:var(--ink-soft);opacity:.75;
+  font-variant-numeric:tabular-nums}
+.qa-filters button.on .qa-count{color:var(--blue);opacity:1}
+
+/* The sliding bar. Its position and height come from the open row, measured in
+   JS, so it fits a question that has wrapped onto two lines as well as one
+   that has not. It fades out entirely when every row is shut. */
+.qa-wrap{position:relative;padding-left:22px}
+.qa-marker{position:absolute;left:0;top:0;width:2px;border-radius:2px;background:var(--blue);
+  height:var(--qa-h,0px);opacity:var(--qa-on,0);transform:translateY(var(--qa-y,0px));
+  transition:transform .42s cubic-bezier(.34,1.12,.45,1),height .42s cubic-bezier(.34,1.12,.45,1),opacity .2s ease}
+
+.qa-rows{list-style:none;margin:0;padding:0}
+.qa-rows > li{border-bottom:1px solid var(--line)}
+/* The rows arrive once, when the section first scrolls into view. */
+.qa-rows.in > li{animation:qa-in .5s both cubic-bezier(.2,.8,.3,1);animation-delay:calc(var(--i) * 60ms)}
+.qa-rows:not(.in) > li{opacity:0}
+.qa-rows button{appearance:none;border:0;background:none;font:inherit;width:100%;cursor:pointer;
+  display:flex;align-items:center;justify-content:space-between;gap:24px;text-align:left;
+  padding:22px 0;color:var(--ink-soft);transition:color .2s ease}
+.qa-rows button:hover{color:var(--ink)}
+.qa-rows .on button{color:var(--ink)}
+/* The question itself steps aside a little when you point at it. */
+.qa-q{font-size:1.06rem;font-weight:600;letter-spacing:-.012em;line-height:1.4;
+  transition:transform .28s cubic-bezier(.2,.8,.3,1)}
+.qa-rows button:hover .qa-q,.qa-rows .on .qa-q{transform:translateX(5px)}
+.qa-rows button:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+
+/* A plus that becomes a minus: one bar is drawn twice and the upright turns. */
+.qa-mark{flex:none;position:relative;width:15px;height:15px;transition:transform .35s cubic-bezier(.34,1.2,.45,1)}
+.qa-mark::before,.qa-mark::after{content:"";position:absolute;inset:50% 0 auto 0;height:1.5px;
+  background:currentColor;border-radius:2px;transition:transform .35s cubic-bezier(.2,.8,.3,1)}
+.qa-mark::after{transform:rotate(90deg)}
+.qa-rows .on .qa-mark{color:var(--blue);transform:rotate(180deg)}
+.qa-rows .on .qa-mark::after{transform:rotate(0deg)}
+
+/* The answer opens by letting its grid row grow from nothing to its own
+   height, which animates without anyone measuring anything. */
+.qa-a{display:grid;grid-template-rows:0fr;transition:grid-template-rows .42s cubic-bezier(.2,.8,.3,1)}
+.qa-a > div{overflow:hidden;min-height:0}
+.qa-rows .on .qa-a{grid-template-rows:1fr}
+.qa-a p{margin:0;padding:0 44px 26px 0;font-size:1rem;line-height:1.7;color:var(--ink-soft);
+  max-width:60ch;opacity:0;transform:translateY(-6px);
+  transition:opacity .3s ease .08s,transform .3s ease .08s}
+.qa-rows .on .qa-a p{opacity:1;transform:none}
+
+@keyframes qa-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .qa-rows.in > li{animation:none}
+  .qa-rows:not(.in) > li{opacity:1}
+  .qa-marker,.qa-a,.qa-a p,.qa-q,.qa-mark,.qa-mark::before,.qa-mark::after,
+  .qa-filters button::after{transition:none}
+}
 @media (max-width:900px){
-  /* One column, so the answer belongs under the question it answers. It keeps
-     the accent wash of the panel it replaces, so it still reads as an answer
-     rather than text that has come loose. */
-  .faq-grid{grid-template-columns:1fr;gap:0}
-  .faq-answer{display:none}
-  .faq-inline{display:block;margin:8px 0 14px;padding:16px 18px;border-radius:14px;
-    background:color-mix(in oklab, var(--acc) 9%, var(--card))}
-  .faq-inline[hidden]{display:none}
-  .faq-inline p{margin:0;font-size:1.02rem;line-height:1.6;color:var(--ink)}
-  .faq-qs{gap:4px}
+  .qa{grid-template-columns:1fr;gap:28px}
+  .qa-aside{position:static}
+  .qa-aside h2 br{display:none}
+  .qa-lede{max-width:none}
+  .qa-filters{gap:4px 20px}
+  .qa-filters button{font-size:.86rem}
+  .qa-wrap{padding-left:16px}
+  .qa-q{font-size:1rem}
+  .qa-a p{padding-right:28px}
 }
 @media (max-width:520px){
-  /* Three labels at the full size run off the edge of a phone, and a tab half off
-     the screen is a tab nobody finds. */
-  .segs button{padding:8px 10px;font-size:.78rem}
+  /* Three labels and their counts are a tight fit on a phone; the row wraps
+     rather than letting the last one run off the edge. */
+  .qa-filters{gap:2px 16px}
+  .qa-filters button{font-size:.8rem;padding-bottom:10px}
 }
 
 /* the chosen research group on the study form, in place of the search box */

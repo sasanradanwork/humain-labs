@@ -13,6 +13,10 @@ import { HlgBadge } from "../components/hlg.jsx";
 import { Field, Form, SubmitButton, navigate, reducedMotion, replaceRoute, useRoute, useUI } from "../lib/ui.jsx";
 import { SITE } from "../lib/site.js";
 import founderPhoto from "../data/founder.jpg";
+import crossrefLogo from "../data/partners/crossref.webp";
+import stripeLogo from "../data/partners/stripe.webp";
+import rorLogo from "../data/partners/ror.webp";
+import azureLogo from "../data/partners/azure.webp";
 
 // Participants only ever see open studies from verified researchers.
 export const isVisible = (s) => !s.hidden && !!studyVerified(s) && isOpen(s);
@@ -330,42 +334,42 @@ function Doors() {
  * rather than a floating tooltip: the rail clips what overflows it, and a line of text
  * under the names is easier to read than a bubble over a moving target anyway.
  *
- * Names are set in the site's own type. To use a company's real mark instead, put the
- * file they publish for the purpose in web/src/data/partners/ and add `logo` to its row
- * below — the rail shows the image when there is one and the name when there isn't.
- *
- * The rail holds two copies of the list and slides the pair left by exactly one copy, so
- * the loop has no seam. It stops the moment a pointer is over it.
+ * Each mark sits on a white tile, unaltered and at a common optical height. Three of the
+ * four are dark artwork, so a tile is what keeps them legible on the dark theme without
+ * anyone recolouring somebody else's logo; the fourth arrived on white, and on a white
+ * tile the difference does not show.
  */
 const TECH = [
-  { name: "Stripe", role: "Checks that a researcher is who they say they are, before any study of theirs reaches a participant." },
-  { name: "Microsoft Azure", role: "Runs the site and holds the data, in the region the account is set up in." },
-  { name: "ROR", role: "The open register of research institutions. Every institution on a profile is matched against it." },
-  { name: "Crossref", role: "Where a publication's details come from when a researcher adds one by DOI." },
-  { name: "GitHub", role: "One of the ways in, for researchers who would rather not keep another password." },
-  { name: "Microsoft", role: "The other way in, for anyone with a work or university account." },
+  { name: "Microsoft Azure", logo: azureLogo, w: 106, role: "Runs the site and holds the data, in the region the account is set up in." },
+  { name: "Stripe", logo: stripeLogo, w: 72, role: "Checks that a researcher is who they say they are, before any study of theirs reaches a participant." },
+  { name: "ROR", logo: rorLogo, w: 106, role: "The open register of research institutions. Every institution on a profile is matched against it." },
+  { name: "Crossref", logo: crossrefLogo, w: 94, role: "Where a publication's details come from when a researcher adds one by DOI." },
 ];
 
 function Partners() {
   // Null until something is pointed at, so the strip can say what it is for first.
+  // The list is repeated to fill the rail, so this holds which rendered tile is under
+  // the pointer as well as which service it is: keying on the service alone would light
+  // up every copy of it at once.
   const [on, setOn] = useState(null);
-  const run = [...TECH, ...TECH];
-  const shown = on === null ? null : TECH[on % TECH.length];
+  // Four marks do not fill a wide rail, so the list is repeated until it does.
+  const run = [...TECH, ...TECH, ...TECH];
+  const shown = on ? TECH[on.i] : null;
 
   const item = (t, i, key) => (
     <button
       type="button"
-      className={"prail-item" + (shown && shown.name === t.name ? " on" : "")}
+      className={"prail-item" + (on && on.key === key ? " on" : "")}
       key={key}
-      onMouseEnter={() => setOn(i)}
-      onFocus={() => setOn(i)}
+      onMouseEnter={() => setOn({ key, i })}
+      onFocus={() => setOn({ key, i })}
       onBlur={() => setOn(null)}
       // Always set, never toggle: on a mouse the pointer has already set it, so a
       // toggle here would turn off what the person just clicked on.
-      onClick={() => setOn(i)}
+      onClick={() => setOn({ key, i })}
       aria-describedby="prail-say"
     >
-      {t.logo ? <img src={t.logo} alt={t.name} /> : t.name}
+      <img src={t.logo} alt={t.name} style={{ width: t.w }} />
     </button>
   );
 
@@ -374,7 +378,7 @@ function Partners() {
       <div className="ways-top">
         <div>
           <h2 className="h2big" id="partners-title">What the platform runs on</h2>
-          <p className="ways-tag">The services doing the work behind verification, payments and the site itself.</p>
+          <p className="ways-tag">The services doing the work behind verification, publications and the site itself.</p>
         </div>
       </div>
       <div className="prail" onMouseLeave={() => setOn(null)}>
@@ -407,9 +411,6 @@ const FAQ = [
   {
     group: "Taking part",
     seg: "Taking part",
-    c: "var(--blue)", tint: "var(--blue-tint)",
-    href: "#/studies",
-    cta: "Browse open studies",
     items: [
       {
         q: "What is HumAIn Labs?",
@@ -436,9 +437,6 @@ const FAQ = [
   {
     group: "Running a study",
     seg: "Running a study",
-    c: "var(--t1f)", tint: "var(--t1b)",
-    href: "#/auth?mode=register&as=researcher",
-    cta: "Set up a researcher profile",
     items: [
       {
         q: "Who can post a study?",
@@ -461,9 +459,6 @@ const FAQ = [
   {
     group: "Money and payments",
     seg: "The money",
-    c: "var(--green)", tint: "var(--green-tint)",
-    href: "#/about",
-    cta: "More about how we work",
     items: [
       {
         q: "When do participants get paid?",
@@ -483,69 +478,122 @@ const FAQ = [
 
 function Faq() {
   const [tab, setTab] = useState(0);
-  const [step, setStep] = useState(0);
-  const group = FAQ[tab];
-  const items = group.items;
-  const current = items[Math.min(step, items.length - 1)];
+  const [open, setOpen] = useState(0);
+  const [seen, setSeen] = useState(false);
+  const listRef = useRef(null);
+  const markerRef = useRef(null);
+  const items = FAQ[tab].items;
 
-  // The group swaps under a view transition where the browser has one, so the questions
-  // cross over rather than blink — the same move "How it works" makes.
-  const pick = (next) => {
-    if (next === tab) return;
-    const swap = () => flushSync(() => { setTab(next); setStep(0); });
-    if (document.startViewTransition && !reducedMotion()) document.startViewTransition(swap);
-    else swap();
-  };
+  // The rows arrive once, when the section first comes into view — not on every scroll
+  // past it, which turns a nice touch into a twitch.
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || seen) return;
+    if (reducedMotion() || !("IntersectionObserver" in window)) return setSeen(true);
+    const io = new IntersectionObserver(
+      ([e]) => { if (e.isIntersecting) { setSeen(true); io.disconnect(); } },
+      { rootMargin: "-12% 0px" }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
 
-  const onKey = (e) => {
-    const go = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
-    if (!go) return;
-    e.preventDefault();
-    const to = (step + go + items.length) % items.length;
-    setStep(to);
-    e.currentTarget.parentElement.parentElement.querySelectorAll("button")[to]?.focus();
-  };
+  // A bar that slides down the left edge to whichever question is open, sized to that
+  // question's own row. Measured rather than guessed, because the rows are different
+  // heights once a question wraps onto a second line.
+  useEffect(() => {
+    const list = listRef.current;
+    const bar = markerRef.current;
+    if (!list || !bar) return;
+    const place = () => {
+      const row = list.children[open];
+      const head = row && row.querySelector("button");
+      if (!head) return bar.style.setProperty("--qa-on", "0");
+      // Measured from the boxes rather than offsetTop: the rows carry a transform
+      // while they are arriving, and that is enough to make offsetTop report zero
+      // for every one of them.
+      const top = head.getBoundingClientRect().top - bar.parentElement.getBoundingClientRect().top;
+      bar.style.setProperty("--qa-y", Math.round(top) + "px");
+      bar.style.setProperty("--qa-h", Math.round(head.getBoundingClientRect().height) + "px");
+      bar.style.setProperty("--qa-on", "1");
+    };
+    place();
+    // Again on the next frame, in case the rows are still sliding into place.
+    const frame = requestAnimationFrame(place);
+    // Rows change height when the window narrows and a question rewraps.
+    const ro = new ResizeObserver(place);
+    ro.observe(list);
+    return () => { cancelAnimationFrame(frame); ro.disconnect(); };
+  }, [open, tab]);
 
   return (
-    <section className="home-sec faq-sec" aria-labelledby="faq-title">
-      <div className="ways-top">
-        <div>
-          <h2 className="h2big" id="faq-title">Questions, answered</h2>
-          <p className="ways-tag">The things people ask before they start. Pick the side you're on.</p>
-        </div>
-        <div className="segs" style={{ "--segs-n": FAQ.length, "--segs-i": tab }} role="tablist" aria-label="Question groups">
-          <span className="segs-pill" aria-hidden="true" />
+    <section className="home-sec qa" aria-labelledby="faq-title">
+      <div className="qa-aside">
+        <h2 className="h2big" id="faq-title">Questions,<br />answered</h2>
+        <p className="qa-lede">
+          The things people ask before they start — whether you're taking part, running a study, or
+          wondering where the money sits in between.
+        </p>
+        <p className="qa-more">
+          Not here? <a href="#/about?to=contact">Ask us directly</a> and we'll answer.
+        </p>
+      </div>
+
+      <div className="qa-main">
+        <div className="qa-filters" role="tablist" aria-label="Question groups">
           {FAQ.map((g, i) => (
-            <button key={g.group} type="button" role="tab" id={`faq-tab-${i}`} aria-selected={i === tab} aria-controls="faq-answer" onClick={() => pick(i)}>
+            <button
+              key={g.group}
+              type="button"
+              role="tab"
+              id={`faq-tab-${i}`}
+              aria-selected={i === tab}
+              aria-controls="faq-rows"
+              className={i === tab ? "on" : undefined}
+              onClick={() => {
+                setTab(i);
+                setOpen(0);
+              }}
+            >
               {g.seg}
+              <span className="qa-count">{g.items.length}</span>
             </button>
           ))}
         </div>
-      </div>
 
-      <div className="ways faq-grid" style={{ "--acc": group.c, "--acc-tint": group.tint }}>
-        <ol className="ways-steps faq-qs" key={group.group}>
-          {items.map((it, i) => (
-            <li key={it.q} style={{ "--i": i }} className={i === step ? "on" : ""}>
-              <button type="button" aria-expanded={i === step} aria-controls="faq-answer" onClick={() => setStep(i)} onKeyDown={onKey}>
-                <span className="ways-n">{String(i + 1).padStart(2, "0")}</span>
-                <span className="ways-t">{it.q}</span>
-              </button>
-              {/* Narrow screens have no room for a second column, so the answer opens here. */}
-              <div className="faq-inline" hidden={i !== step}>
-                <p>{it.a}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-
-        <div className="ways-detail faq-answer" id="faq-answer" role="tabpanel" aria-labelledby={`faq-tab-${tab}`}>
-          <div className="ways-say">
-            <p key={group.group + step}>{current.a}</p>
-            <a className="btn btn-solid" href={group.href}>
-              {group.cta}
-            </a>
-          </div>
+        <div className="qa-wrap">
+          <span className="qa-marker" ref={markerRef} aria-hidden="true" />
+          <ul
+            className={"qa-rows" + (seen ? " in" : "")}
+            id="faq-rows"
+            role="tabpanel"
+            aria-labelledby={`faq-tab-${tab}`}
+            ref={listRef}
+            key={FAQ[tab].group}
+          >
+            {items.map((it, i) => {
+              const on = i === open;
+              return (
+                <li key={it.q} className={on ? "on" : undefined} style={{ "--i": i }}>
+                  {/* One open at a time, and clicking the open one shuts it: a row that
+                      cannot be closed leaves the reader no way back to the list. */}
+                  <button type="button" aria-expanded={on} onClick={() => setOpen(on ? -1 : i)}>
+                    <span className="qa-q">{it.q}</span>
+                    <span className="qa-mark" aria-hidden="true" />
+                  </button>
+                  {/* The panel keeps its place in the document and is opened by letting
+                      its grid row grow from nothing, which animates the height without
+                      anyone having to measure it. `inert` keeps a shut answer out of the
+                      tab order and out of a screen reader's way. */}
+                  <div className="qa-a" {...(on ? {} : { inert: "" })}>
+                    <div>
+                      <p>{it.a}</p>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       </div>
     </section>
