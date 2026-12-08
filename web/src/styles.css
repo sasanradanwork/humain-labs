@@ -2138,7 +2138,7 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
    track's width and snaps back, so the join never shows. Masked at both ends
    so marks arrive and leave rather than being cut off. What each one does is
    said in the strip below, which is outside the rail and so never clipped. */
-.prail{display:flex;width:100%;overflow:hidden;margin-top:20px;padding:4px 0;
+.prail{display:flex;width:100%;overflow:hidden;margin-top:26px;padding:4px 0;
   -webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);
   mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
 .prail-track{display:flex;align-items:center;gap:16px;padding-right:16px;flex:none;
@@ -2150,7 +2150,7 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
    is untouched: the colour is a filter over it, which is reversed for the
    dark theme so the same files serve both. */
 .prail-item{appearance:none;border:0;background:none;cursor:pointer;flex:none;
-  padding:12px 30px;display:flex;align-items:center;justify-content:center;
+  padding:12px 38px;display:flex;align-items:center;justify-content:center;
   transition:opacity .22s ease,transform .22s ease}
 .prail-item img{display:block;height:auto;
   filter:brightness(0) saturate(100%);opacity:.42;
@@ -2171,7 +2171,7 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 
 /* What the one you are pointing at does. Fixed height, so nothing below it
    jumps about as the line changes. */
-.prail-say{margin:16px 0 0;min-height:3.2em;font-size:1rem;line-height:1.6;max-width:62ch}
+.prail-say{margin:14px 0 0;min-height:2em;font-size:1rem;line-height:1.6;max-width:72ch}
 .prail-say strong{color:var(--ink)}
 .prail-say span{color:var(--ink-soft)}
 
@@ -2182,8 +2182,8 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
   .prail-item{transition:none}
 }
 @media (max-width:700px){
-  .prail-item{padding:10px 18px}
-  .prail-say{min-height:4.6em;font-size:.95rem}
+  .prail-item{padding:10px 22px}
+  .prail-say{min-height:4.4em;font-size:.95rem}
 }
 
 /* Questions, answered ----------------------------------------------------
@@ -2292,3 +2292,74 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 /* The primary action is not another field: at the stack's 12px it reads as
    attached to the input above it, so it is given a little room of its own. */
 .stack > button[type="submit"]{margin-top:6px}
+
+/* help and contact -------------------------------------------------------
+   The long version of the questions, for somebody who came looking rather
+   than somebody browsing. A photographic band carries the one question the
+   page exists to answer, and the search below it reads across every group,
+   because a person with a problem does not know which heading it sits under. */
+.help-hero{position:relative;isolation:isolate;overflow:hidden;
+  padding:78px 24px 86px;text-align:center;color:#F4F7FF;
+  background:#060A16 center/cover no-repeat}
+.help-hero::after{content:"";position:absolute;inset:0;z-index:-1;
+  background:linear-gradient(180deg,rgba(6,10,22,.52),rgba(6,10,22,.86))}
+.help-hero-in{position:relative;max-width:620px;margin:0 auto}
+.help-hero h1{margin:0;font-size:clamp(1.9rem,4.4vw,2.7rem);letter-spacing:-.03em;color:inherit}
+.help-hero p{margin:14px auto 0;max-width:46ch;line-height:1.65;color:rgba(244,247,255,.78)}
+
+.help-search{display:flex;align-items:center;gap:10px;margin:30px auto 0;max-width:420px;
+  background:var(--card);border-radius:999px;padding:4px 6px 4px 18px;
+  box-shadow:0 18px 40px -22px rgba(0,0,0,.8)}
+.help-search svg{flex:none;color:var(--ink-soft);opacity:.7}
+.help-search input{flex:1;min-width:0;border:0;background:none;font:inherit;color:var(--ink);
+  padding:12px 0;outline:none;-webkit-appearance:none}
+.help-search input::-webkit-search-cancel-button{display:none}
+.help-clear{flex:none;display:grid;place-items:center;width:34px;height:34px;border:0;cursor:pointer;
+  border-radius:999px;background:var(--wash);color:var(--ink-soft)}
+.help-clear:hover{color:var(--ink)}
+
+.help-body{padding-top:56px;padding-bottom:12px}
+.help-faq{display:grid;grid-template-columns:minmax(0,.62fr) minmax(0,1.38fr);gap:56px;align-items:start}
+.help-aside{position:sticky;top:96px}
+.help-eyebrow{margin:0;font-size:.78rem;font-weight:700;color:var(--ink-soft);opacity:.8}
+.help-aside h2{margin:6px 0 0;font-size:clamp(1.5rem,3vw,2rem);letter-spacing:-.03em}
+.help-aside p{margin:12px 0 0;line-height:1.65;max-width:32ch}
+
+.help-row{border-bottom:1px solid var(--line)}
+.help-row > button{appearance:none;border:0;background:none;font:inherit;width:100%;cursor:pointer;
+  display:flex;align-items:center;justify-content:space-between;gap:20px;text-align:left;
+  padding:20px 0;color:var(--ink-soft);transition:color .2s ease}
+.help-row > button > span{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;min-width:0}
+.help-row > button:hover{color:var(--ink)}
+.help-row.on > button{color:var(--ink)}
+.help-q{font-size:1.02rem;font-weight:600;letter-spacing:-.012em;line-height:1.4}
+/* Which group it came from, since the list no longer separates them. */
+.help-tag{font-size:.72rem;font-weight:600;color:var(--ink-soft);opacity:.7;white-space:nowrap}
+.help-row > button svg{flex:none;opacity:.55;transition:transform .32s cubic-bezier(.2,.8,.3,1),opacity .2s ease}
+.help-row.on > button svg{transform:rotate(90deg);opacity:1;color:var(--blue)}
+.help-row > button:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.help-a{display:grid;grid-template-rows:0fr;transition:grid-template-rows .4s cubic-bezier(.2,.8,.3,1)}
+.help-a > div{overflow:hidden;min-height:0}
+.help-row.on .help-a{grid-template-rows:1fr}
+.help-a p{margin:0;padding:0 40px 24px 0;line-height:1.7;color:var(--ink-soft);max-width:62ch;
+  opacity:0;transform:translateY(-5px);transition:opacity .3s ease .07s,transform .3s ease .07s}
+.help-row.on .help-a p{opacity:1;transform:none}
+.help-none{margin:22px 0;color:var(--ink-soft);line-height:1.7}
+.help-none a{color:var(--blue);font-weight:600}
+
+.help-contact{margin-top:64px;padding-top:40px;border-top:1px solid var(--line)}
+.help-contact h2{margin:0}
+.help-contact p{margin:8px 0 20px}
+
+@media (prefers-reduced-motion:reduce){
+  .help-a,.help-a p,.help-row > button svg{transition:none}
+}
+@media (max-width:900px){
+  .help-hero{padding:56px 20px 62px}
+  .help-body{padding-top:38px}
+  .help-faq{grid-template-columns:1fr;gap:26px}
+  .help-aside{position:static}
+  .help-aside p{max-width:none}
+  .help-a p{padding-right:24px}
+  .help-contact{margin-top:46px}
+}

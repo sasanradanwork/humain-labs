@@ -4,6 +4,15 @@
 export const SHIPPED = [
   {
     date: "2026-12-08",
+    title: "A help page of its own",
+    body:
+      "Contact has moved off the foot of the About page onto a page of its own, linked from the footer, with every question we're " +
+      "asked in one searchable list and the addresses to write to underneath. The short version stays on the home page. The money " +
+      "questions have been rewritten so they answer what \"How the money moves\" leaves out \u2014 the fee, cancelled studies, tax, " +
+      "and what to do when a researcher goes quiet \u2014 rather than saying the same thing twice.",
+  },
+  {
+    date: "2026-12-08",
     title: "A fuller home page, and three fixes",
     body:
       "The home page now names the services the platform runs on \u2014 point at any of them to see what it actually does here \u2014 and " +

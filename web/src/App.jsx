@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Avatar, Icon, Logo } from "./components/ui.jsx";
 import { ApplyModal, ConfirmModal, RateModal, RorModal, ScholarModal, VerifyModal } from "./components/modals.jsx";
-import { About, Auth, Home, MyApplications, Reach, Studies } from "./pages/public.jsx";
+import { About, Auth, Help, Home, MyApplications, Reach, Studies } from "./pages/public.jsx";
 import { GroupEditor, GroupPage, Groups, ManageStudy, ProfileEditor, Researchers, StudyEditor, groupByRef } from "./pages/researcher.jsx";
 import { Leaderboard, ResearcherPage, researcherByRef } from "./pages/researcherpage.jsx";
 import { AUTH, S, byId, role, useStore } from "./lib/store.js";
@@ -35,6 +35,7 @@ const TITLES = {
   about: "About", auth: "Sign in or register", home: "Research needs people", studies: "Open studies", researchers: "Researchers",
   groups: "Research groups", reach: "Global reach", mine: "My applications", profile: "Your profile",
   terms: "Terms and conditions", privacy: "Privacy policy", participant: "Your details", status: "Status",
+  help: "Help and contact",
 };
 const PAGES = new Set(Object.keys(TITLES));
 
@@ -325,6 +326,9 @@ export default function App() {
       case "about":
         body = <About />;
         break;
+      case "help":
+        body = <Help />;
+        break;
       case "auth":
         body = <Auth route={route} afterAuth={afterAuth} setAfterAuth={setAfterAuth} />;
         break;
@@ -337,7 +341,7 @@ export default function App() {
     !!AUTH.user &&
     !!signedInAs &&
     !signedInAs.idVerified &&
-    !["about", "terms", "privacy", "auth", "participant", "profile", "researchers"].includes(route.page);
+    !["about", "help", "terms", "privacy", "auth", "participant", "profile", "researchers"].includes(route.page);
   if (backend && idGated) body = <IdGate returnTo={location.hash || "#/profile"} />;
 
   return (
@@ -477,7 +481,7 @@ export default function App() {
           </div>
           <nav aria-label="Footer">
             <a href="#/about">About</a>
-            <a href="#/about?to=contact">Contact</a>
+            <a href="#/help">Help and contact</a>
             <a href="#/terms">Terms and conditions</a>
             <a href="#/privacy">Privacy policy</a>
             <a href="#/status">Status</a>

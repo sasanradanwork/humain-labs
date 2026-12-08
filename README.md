@@ -63,6 +63,14 @@ The rail names what the product actually depends on — hosting, identity checks
 
 The questions list has two pieces of behaviour worth knowing about. A bar slides down the left edge to the open question and sizes itself to that row; it is measured from `getBoundingClientRect`, not `offsetTop`, because the rows carry a transform while they are arriving and that alone is enough to make `offsetTop` report zero for every one of them. The answers open by letting a grid row grow from `0fr` to `1fr`, which animates the height without measuring anything, and a shut answer carries `inert` so it stays out of the tab order.
 
+## Help and contact
+
+`#/help` is the long version of the questions, for somebody who came looking; the home page carries the short version. Both read the same `FAQ` array in `web/src/pages/public.jsx`, so an answer is written once. The help page flattens the groups and searches across all of them at once, on the grounds that a person with a problem does not know which of three headings it lives under, and tags each row with the group it came from instead.
+
+The money answers deliberately do not restate the "How the money moves" rail on the home page. The rail says what happens to the money; these answer what it leaves out — the fee, a cancelled study, tax, a researcher who goes quiet. The fee answer interpolates `FEE_PERCENT` rather than spelling a number out, so it cannot drift from `PLATFORM_FEE_RATE`. The claim that a reward cannot be lowered after you apply rests on `LOCKED` in `api/src/lib/handlers.js`, which refuses a change to `rewardEach`, the budget, the participant count and the dates once a study is posted; if that list ever changes, that answer has to change with it.
+
+Contact used to sit at the foot of About. `#/about?to=contact` still worked its way into bookmarks and emails, so About redirects it to the new page rather than quietly doing nothing.
+
 ## Group counts on a profile
 
 A visitor's copy of a group carries a member count and no names, deliberately: who is in a lab is shown to signed-in researchers, not to anyone who finds the page. That left the passport counting an absent list and printing "0 research groups" for somebody plainly in one — wrong rather than merely unknown. `publicData` now sends `groupCounts`, a researcher id to public-group tally, and `groupCountOf` in `web/src/lib/store.js` prefers a count made from groups the viewer actually holds, falling back to that number. Private groups are left out of it, so the figure never says more than the page would.

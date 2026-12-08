@@ -12,6 +12,8 @@ import { countryInfo, fmtDate, isOpen, matches, plural, today, uniq } from "../l
 import { HlgBadge } from "../components/hlg.jsx";
 import { Field, Form, SubmitButton, navigate, reducedMotion, replaceRoute, useRoute, useUI } from "../lib/ui.jsx";
 import { SITE } from "../lib/site.js";
+import { FEE_PERCENT } from "../lib/money.js";
+import helpHero from "../data/help-hero.webp";
 import founderPhoto from "../data/founder.jpg";
 import crossrefLogo from "../data/partners/crossref.webp";
 import stripeLogo from "../data/partners/stripe.webp";
@@ -340,10 +342,10 @@ function Doors() {
  * tile the difference does not show.
  */
 const TECH = [
-  { name: "Microsoft Azure", logo: azureLogo, w: 106, role: "Runs the site and holds the data, in the region the account is set up in." },
-  { name: "Stripe", logo: stripeLogo, w: 72, role: "Checks that a researcher is who they say they are, before any study of theirs reaches a participant." },
-  { name: "ROR", logo: rorLogo, w: 106, role: "The open register of research institutions. Every institution on a profile is matched against it." },
-  { name: "Crossref", logo: crossrefLogo, w: 94, role: "Where a publication's details come from when a researcher adds one by DOI." },
+  { name: "Microsoft Azure", logo: azureLogo, w: 142, role: "Runs the site and holds the data, in the region the account is set up in." },
+  { name: "Stripe", logo: stripeLogo, w: 96, role: "Checks that a researcher is who they say they are, before any study of theirs reaches a participant." },
+  { name: "ROR", logo: rorLogo, w: 140, role: "The open register of research institutions. Every institution on a profile is matched against it." },
+  { name: "Crossref", logo: crossrefLogo, w: 126, role: "Where a publication's details come from when a researcher adds one by DOI." },
 ];
 
 function Partners() {
@@ -461,16 +463,24 @@ const FAQ = [
     seg: "The money",
     items: [
       {
-        q: "When do participants get paid?",
-        a: "The researcher funds the study up front. We hold the money and release each participant's reward once the researcher confirms that person completed the work.",
+        q: "How much does HumAIn Labs keep?",
+        a: `${FEE_PERCENT} of a study's budget. It comes out of what the researcher pays in, not out of a participant's reward \u2014 the figure a study advertises is the figure that reaches the person who did the work. The split is shown on the study form before a researcher commits to anything.`,
       },
       {
-        q: "What is the rating for?",
-        a: "After a study the researcher rates the participant out of five for the quality of their work. A strong rating helps a participant stand out for future studies. The reward is paid either way — a rating is feedback, not a condition of payment.",
+        q: "What happens if a study is cancelled, or never fills?",
+        a: "Whatever has not been earned goes back to the researcher. Anyone who had already completed the work is still paid for it; cancelling a study does not cancel work that was done before it.",
       },
       {
-        q: "What if a researcher never confirms?",
-        a: "Get in touch and we will look at it. We hold the money precisely so that a study going quiet is not the same as a participant going unpaid.",
+        q: "Can a researcher lower the reward after I've applied?",
+        a: "No. The reward, the budget, the number of participants and the closing dates are all locked the moment a study is posted \u2014 the researcher cannot change any of them afterwards, because people have already applied on the strength of them.",
+      },
+      {
+        q: "Will I owe tax on what I earn?",
+        a: "Probably, depending on where you live and how much you earn overall \u2014 in most places this counts as income and is yours to declare. We don't deduct anything at source and we can't advise on your situation, so check with your local tax authority if you're unsure.",
+      },
+      {
+        q: "A researcher hasn't confirmed my completed study. What now?",
+        a: "Tell us and we'll look into it. Get in touch with the study name and roughly when you finished, and we'll chase the researcher and sort out the reward.",
       },
     ],
   },
@@ -535,7 +545,7 @@ function Faq() {
           wondering where the money sits in between.
         </p>
         <p className="qa-more">
-          Not here? <a href="#/about?to=contact">Ask us directly</a> and we'll answer.
+          Not here? <a href="#/help">Ask us directly</a> and we'll answer.
         </p>
       </div>
 
@@ -996,10 +1006,11 @@ const PARTNERS = [
 ];
 
 export function About() {
+  // Contact used to live at the foot of this page. An old #/about?to=contact link, from a
+  // bookmark or an email sent before the move, lands on the page it moved to.
   const route = useRoute();
-  // Footer links to #/about?to=contact jump to the contact section.
   useEffect(() => {
-    if (route.q.get("to") === "contact") document.getElementById("contact")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (route.q.get("to") === "contact") navigate("#/help");
   }, [route]);
   return (
     <div className="wrap about">
@@ -1143,20 +1154,116 @@ export function About() {
         </div>
       </section>
 
-      <section className="home-sec" id="contact">
-        <h2>Contact</h2>
-        <p className="soft">Choose the address that fits your question.</p>
-        <div className="contact-grid">
-          <a className="contact-card" href={`mailto:${SITE.contactEmail}`}>
-            <strong>General enquiries</strong>
-            <span>{SITE.contactEmail}</span>
-          </a>
-          <a className="contact-card" href={`mailto:${SITE.reportEmail}?subject=${encodeURIComponent("Report a study or profile")}`}>
-            <strong>Report a study or profile</strong>
-            <span>{SITE.reportEmail}</span>
-          </a>
+    </div>
+  );
+}
+
+/* ================= help and contact ================= */
+
+/**
+ * Everything someone stuck might need, on one page: the questions in full, a way to
+ * narrow them down, and the addresses to write to when none of them fit.
+ *
+ * The home page carries a short version of the same questions, which is the right length
+ * for somebody browsing. This is the long version, for somebody who came looking — so it
+ * drops the groups and searches across all of them at once, because a person with a
+ * problem does not know which of our three headings it lives under.
+ */
+export function Help() {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(null);
+  const needle = q.trim().toLowerCase();
+
+  const all = FAQ.flatMap((g) => g.items.map((it) => ({ ...it, group: g.seg })));
+  const hits = needle ? all.filter((it) => (it.q + " " + it.a + " " + it.group).toLowerCase().includes(needle)) : all;
+
+  return (
+    <div className="help">
+      <section className="help-hero" style={{ backgroundImage: `url(${helpHero})` }}>
+        <div className="help-hero-in">
+          <h1>How can we help you?</h1>
+          <p>
+            The questions we're asked most, with straight answers. If yours isn't here, the addresses
+            at the bottom reach a person.
+          </p>
+          <div className="help-search">
+            <Icon.search />
+            <input
+              type="search"
+              value={q}
+              maxLength="80"
+              placeholder="Search the questions"
+              aria-label="Search the questions"
+              onChange={(e) => {
+                setQ(e.target.value);
+                setOpen(null);
+              }}
+            />
+            {q && (
+              <button type="button" className="help-clear" onClick={() => { setQ(""); setOpen(null); }} aria-label="Clear the search">
+                <Icon.x />
+              </button>
+            )}
+          </div>
         </div>
       </section>
+
+      <div className="wrap help-body">
+        <section className="help-faq">
+          <div className="help-aside">
+            <p className="help-eyebrow">Support</p>
+            <h2>Questions</h2>
+            <p className="soft">
+              {needle
+                ? `${plural(hits.length, "answer", "answers")} matching “${q.trim()}”.`
+                : "Answers to what people ask most, across taking part, running a study and the money in between."}
+            </p>
+          </div>
+
+          <div className="help-list">
+            {hits.length === 0 && (
+              <p className="help-none">
+                Nothing matches that. Try a different word, or <a href={`mailto:${SITE.contactEmail}`}>write to us</a> and
+                we'll answer it directly.
+              </p>
+            )}
+            {hits.map((it, i) => {
+              const on = open === i;
+              return (
+                <div className={"help-row" + (on ? " on" : "")} key={it.q}>
+                  <button type="button" aria-expanded={on} onClick={() => setOpen(on ? null : i)}>
+                    <span>
+                      <span className="help-q">{it.q}</span>
+                      <span className="help-tag">{it.group}</span>
+                    </span>
+                    <Icon.chev />
+                  </button>
+                  <div className="help-a" {...(on ? {} : { inert: "" })}>
+                    <div>
+                      <p>{it.a}</p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="help-contact" id="contact">
+          <h2>Still stuck?</h2>
+          <p className="soft">Choose the address that fits your question. A person reads every one of them.</p>
+          <div className="contact-grid">
+            <a className="contact-card" href={`mailto:${SITE.contactEmail}`}>
+              <strong>General enquiries</strong>
+              <span>{SITE.contactEmail}</span>
+            </a>
+            <a className="contact-card" href={`mailto:${SITE.reportEmail}?subject=${encodeURIComponent("Report a study or profile")}`}>
+              <strong>Report a study or profile</strong>
+              <span>{SITE.reportEmail}</span>
+            </a>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
