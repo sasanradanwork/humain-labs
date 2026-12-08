@@ -13,7 +13,6 @@ import { HlgBadge } from "../components/hlg.jsx";
 import { Field, Form, SubmitButton, navigate, reducedMotion, replaceRoute, useRoute, useUI } from "../lib/ui.jsx";
 import { SITE } from "../lib/site.js";
 import { FEE_PERCENT } from "../lib/money.js";
-import helpHero from "../data/help-hero.webp";
 import { coverSrc } from "../lib/covers.js";
 import founderPhoto from "../data/founder.jpg";
 import crossrefLogo from "../data/partners/crossref.webp";
@@ -1046,7 +1045,7 @@ const FAQ = [
  * Pages that use it also carry the `on-help` style body class, which drops the usual band
  * of padding above `main` so the picture meets the header.
  */
-function PageHero({ image, alt, title, lede, children }) {
+export function PageHero({ image, alt, title, lede, children }) {
   return (
     <section className="page-hero" style={{ backgroundImage: `url(${image})` }} role="img" aria-label={alt}>
       <div className="page-hero-in">
@@ -1166,7 +1165,7 @@ export function Help() {
   return (
     <div className="help">
       <PageHero
-        image={helpHero}
+        image="/img/help-hero.webp"
         alt="Threads of light across a dark background"
         title="How can we help you?"
         lede="The questions we're asked most, with straight answers. If yours isn't here, the addresses beside them reach a person."

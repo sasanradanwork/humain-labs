@@ -171,7 +171,8 @@ export default function App() {
     document.body.classList.toggle("on-home", route.page === "home");
     // Pages that open on a full-width photograph start against the header rather than
     // below the usual band of padding, as the home page does.
-    document.body.classList.toggle("on-hero", route.page === "help" || route.page === "studies");
+    // Only the directories themselves open on a picture, not a single researcher's page.
+    document.body.classList.toggle("on-hero", ["help", "studies", "researchers", "groups"].includes(route.page) && !route.id);
     document.body.classList.toggle("on-status", route.page === "status" && !route.id);
     document.body.dataset.role = role();
   }, [route, backend, AUTH.researcher]);

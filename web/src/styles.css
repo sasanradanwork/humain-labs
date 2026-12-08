@@ -2230,6 +2230,15 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .hero-clear{flex:none;display:grid;place-items:center;width:34px;height:34px;border:0;cursor:pointer;
   border-radius:999px;background:var(--wash);color:var(--ink-soft)}
 .hero-clear:hover{color:var(--ink)}
+/* Where a hero carries more than one action. */
+.page-hero-btns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:22px}
+.page-hero-btns .btn{margin-top:0}
+/* A line of small print under the actions, for something the reader needs to know
+   rather than something to click. */
+.page-hero-note{margin:16px 0 0;font-size:.85rem;line-height:1.55;
+  color:rgba(244,247,255,.66);max-width:52ch;margin-inline:auto}
+.page-hero-note a{color:#fff;text-decoration:underline;text-underline-offset:2px}
+
 /* A quiet button on a loud picture: the hero is already the thing being looked
    at, so the action is outlined rather than filled and fills in on hover. */
 .page-hero .btn{margin-top:22px;background:rgba(255,255,255,.1);color:#fff;

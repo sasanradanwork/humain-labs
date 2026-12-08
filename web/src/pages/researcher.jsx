@@ -16,7 +16,7 @@ import { listsAuthor, wrongAuthorMessage } from "../lib/authors.js";
 import { IdCheckPanel } from "../components/idcheck.jsx";
 import { DISCIPLINES, EVENT_TYPES, FIELDS, POSITIONS } from "../lib/lists.js";
 import { namesFromHarvard } from "../lib/harvard.js";
-import { ResearcherGate, isVisible } from "./public.jsx";
+import { PageHero, ResearcherGate, isVisible } from "./public.jsx";
 import { FEE_PERCENT, feeBreakdown, gbp } from "../lib/money.js";
 
 export function groupByRef(ref) {
@@ -46,34 +46,36 @@ export function Researchers({ filters, setFilters }) {
     )
     .sort(sortByName);
   return (
-    <div className="wrap">
-      <div className="intro">
-        <div>
-          <h1>Researchers</h1>
-          <p className="soft">
-            {guest
-              ? "Researchers who have verified an institution email and chosen to be listed publicly. Sign in as a researcher to see everyone."
-              : "Researchers across universities and countries. Open a card for their full profile, or see how the year is going on the leaderboard."}
-          </p>
-          {/* Your own card is not in this list, which looks like a fault if nobody says so. */}
-          {AUTH.researcher && (
-            <p className="small soft" style={{ margin: "6px 0 0" }}>
-              Yours isn't here — it's under <a href="#/profile">Profile</a>.
-              {!AUTH.researcher.verified && " It won't be listed publicly until you verify your institution email."}
-            </p>
-          )}
-        </div>
-        <div className="intro-btns">
+    <>
+      <PageHero
+        image="/img/researchers-hero.webp"
+        alt="A soft gradient of violet, deep blue and teal"
+        title="Researchers"
+        lede={
+          guest
+            ? "Researchers who have verified an institution email and chosen to be listed publicly. Sign in as a researcher to see everyone."
+            : "Researchers across universities and countries. Open a card for their full profile, or see how the year is going on the leaderboard."
+        }
+      >
+        <div className="page-hero-btns">
           <a className="btn" href="#/researchers/leaderboard">
             <Icon.trophy /> Leaderboard
           </a>
           {guest && (
-            <a className="btn btn-blue" href="#/profile/edit">
+            <a className="btn" href="#/profile/edit">
               <Icon.people /> Join as a researcher
             </a>
           )}
         </div>
-      </div>
+        {/* Your own card is not in this list, which looks like a fault if nobody says so. */}
+        {AUTH.researcher && (
+          <p className="page-hero-note">
+            Yours isn't here — it's under <a href="#/profile">Profile</a>.
+            {!AUTH.researcher.verified && " It won't be listed publicly until you verify your institution email."}
+          </p>
+        )}
+      </PageHero>
+      <div className="wrap">
       <Toolbar
         page="researchers"
         filters={filters}
@@ -94,7 +96,8 @@ export function Researchers({ filters, setFilters }) {
           <ResearcherCard key={r.id} researcher={r} />
         ))}
       </Toolbar>
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -126,18 +129,20 @@ export function Groups({ filters, setFilters }) {
     })
     .sort((a, b) => a.name.localeCompare(b.name));
   return (
-    <div className="wrap">
-      <div className="intro">
-        <div>
-          <h1>Research groups</h1>
-          <p className="soft">Labs and research groups. Open one to see who's in it, what they've published, and whether they're looking for people.</p>
-        </div>
+    <>
+      <PageHero
+        image="/img/groups-hero.webp"
+        alt="A soft gradient of green, blue and teal"
+        title="Research groups"
+        lede="Labs and research groups. Open one to see who's in it, what they've published, and whether they're looking for people."
+      >
         {AUTH.researcher && (
-          <a className="btn btn-blue" href="#/groups/new">
+          <a className="btn" href="#/groups/new">
             Create a research group
           </a>
         )}
-      </div>
+      </PageHero>
+      <div className="wrap">
       <Toolbar
         page="groups"
         filters={filters}
@@ -157,7 +162,8 @@ export function Groups({ filters, setFilters }) {
           <GroupCard key={g.id} group={g} />
         ))}
       </Toolbar>
-    </div>
+      </div>
+    </>
   );
 }
 
