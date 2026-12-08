@@ -502,14 +502,11 @@ export function Studies({ filters, setFilters, onApply, onNewStudy, onVerify }) 
   return (
     <>
       <PageHero
-        image="/img/hlg_explore.jpg"
-        alt="A light bulb lit by trails of coloured light"
+        image="/img/studies-hero.webp"
+        alt="A soft gradient of magenta and deep blue"
         title="Take part in research that matters"
         lede="Researchers post a short call here. Find one that fits, apply with the basics, and they'll get in touch directly."
       >
-        <p className="page-hero-note">
-          {plural(visibleStudies().length, "open call", "open calls")} from verified researchers
-        </p>
         {AUTH.researcher && (
           <button className="btn btn-solid" onClick={AUTH.researcher.verified ? onNewStudy : onVerify}>
             {AUTH.researcher.verified ? "Post a new study" : "Verify to post a study"}
