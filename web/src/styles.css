@@ -364,7 +364,8 @@ header .btn:focus-visible{box-shadow:0 0 0 3px rgba(231,234,243,.45)}
 header .btn:hover{background:rgba(231,234,243,.2);color:#fff;box-shadow:none}
 header .btn-blue{background:#93A5FF;color:var(--navy)}
 header .btn-blue:hover{background:#B4C1FF;color:var(--navy)}
-body.on-home main{padding-top:0}
+body.on-home main,
+body.on-help main{padding-top:0}
 
 .home-hero{position:relative;overflow:hidden;background:var(--navy);color:#E7EAF3;text-align:center;padding:clamp(56px,9vw,110px) 24px clamp(64px,9vw,104px);font-family:'Outfit',system-ui,sans-serif}
 .home-inner{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:clamp(28px,5vw,48px);max-width:1000px;margin:0 auto}
@@ -2319,22 +2320,24 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .help-clear:hover{color:var(--ink)}
 
 .help-body{padding-top:56px;padding-bottom:12px}
-.help-faq{display:grid;grid-template-columns:minmax(0,.62fr) minmax(0,1.38fr);gap:56px;align-items:start}
+/* One of these per group: its heading stands beside its own questions, so the
+   page reads as three short lists rather than one long undifferentiated one. */
+.help-group{display:grid;grid-template-columns:minmax(0,.62fr) minmax(0,1.38fr);gap:56px;
+  align-items:start;padding-bottom:46px}
+.help-group + .help-group{padding-top:46px;border-top:1px solid var(--line)}
 .help-aside{position:sticky;top:96px}
 .help-eyebrow{margin:0;font-size:.78rem;font-weight:700;color:var(--ink-soft);opacity:.8}
-.help-aside h2{margin:6px 0 0;font-size:clamp(1.5rem,3vw,2rem);letter-spacing:-.03em}
+.help-aside h2{margin:6px 0 0;font-size:clamp(1.4rem,2.6vw,1.8rem);letter-spacing:-.03em}
 .help-aside p{margin:12px 0 0;line-height:1.65;max-width:32ch}
+.help-found{margin:0 0 26px;color:var(--ink-soft)}
 
 .help-row{border-bottom:1px solid var(--line)}
 .help-row > button{appearance:none;border:0;background:none;font:inherit;width:100%;cursor:pointer;
   display:flex;align-items:center;justify-content:space-between;gap:20px;text-align:left;
   padding:20px 0;color:var(--ink-soft);transition:color .2s ease}
-.help-row > button > span{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;min-width:0}
 .help-row > button:hover{color:var(--ink)}
 .help-row.on > button{color:var(--ink)}
 .help-q{font-size:1.02rem;font-weight:600;letter-spacing:-.012em;line-height:1.4}
-/* Which group it came from, since the list no longer separates them. */
-.help-tag{font-size:.72rem;font-weight:600;color:var(--ink-soft);opacity:.7;white-space:nowrap}
 .help-row > button svg{flex:none;opacity:.55;transition:transform .32s cubic-bezier(.2,.8,.3,1),opacity .2s ease}
 .help-row.on > button svg{transform:rotate(90deg);opacity:1;color:var(--blue)}
 .help-row > button:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
@@ -2357,9 +2360,39 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 @media (max-width:900px){
   .help-hero{padding:56px 20px 62px}
   .help-body{padding-top:38px}
-  .help-faq{grid-template-columns:1fr;gap:26px}
+  .help-group{grid-template-columns:1fr;gap:22px;padding-bottom:34px}
+  .help-group + .help-group{padding-top:34px}
   .help-aside{position:static}
   .help-aside p{max-width:none}
   .help-a p{padding-right:24px}
   .help-contact{margin-top:46px}
 }
+
+/* the picture on a study card, where the researcher chose one */
+.cover-pic{width:100%;height:100%;object-fit:cover;display:block}
+
+/* choosing that picture ---------------------------------------------------
+   A search over a small grid rather than a wall of thumbnails: the set will
+   grow, and a box you type two words into scales where a grid does not. */
+.cpick{display:grid;gap:12px}
+.cpick-search{display:flex;align-items:center;gap:9px;background:var(--field);border-radius:10px;
+  padding:0 12px}
+.cpick-search svg{flex:none;color:var(--ink-soft);opacity:.65}
+.cpick-search input{flex:1;min-width:0;border:0;background:none;font:inherit;color:var(--ink);
+  padding:11px 0;outline:none;-webkit-appearance:none}
+.cpick-grid{list-style:none;margin:0;padding:0;display:grid;gap:10px;
+  grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
+.cpick-grid > li{margin:0}
+.cpick-opt{display:block;width:100%;padding:0;border:2px solid transparent;border-radius:12px;
+  background:var(--field);cursor:pointer;font:inherit;overflow:hidden;text-align:left;
+  transition:border-color .18s ease,transform .18s ease}
+.cpick-opt img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+.cpick-opt span{display:block;padding:8px 10px;font-size:.78rem;line-height:1.35;
+  color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cpick-opt:hover{transform:translateY(-2px)}
+.cpick-opt.on{border-color:var(--blue)}
+.cpick-opt.on span{color:var(--ink);font-weight:600}
+.cpick-opt:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.cpick-say{margin:0}
+.cpick-none{margin:0}
+@media (prefers-reduced-motion:reduce){.cpick-opt{transition:none}.cpick-opt:hover{transform:none}}

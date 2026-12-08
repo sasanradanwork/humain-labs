@@ -9,6 +9,7 @@ import { cleanDoi, lookupDoi as clientLookupDoi } from "./doi.js";
 import { listsAuthor, wrongAuthorMessage, writingNames } from "./authors.js";
 import { checkPassword, hashPassword, passwordMatches } from "./password.js";
 import { harvardAuthors } from "./harvard.js";
+import { isCover } from "./covers.js";
 import { feeBreakdown, gbp } from "./money.js";
 import DEMO from "../data/seed.json";
 import { freshen } from "./freshen.js";
@@ -337,6 +338,8 @@ function docBackend(store, kind) {
       if (!(budget >= 1)) throw new UserError("Study budget is required.");
       if (!Number.isInteger(wanted) || wanted < 1) throw new UserError("Participants needed must be a whole number of 1 or more.");
       if (!(reward > 0)) throw new UserError("Reward for each participant is required.");
+      // Mirrors the server: one of ours or nothing at all.
+      s = { ...s, cover: isCover(s.cover) ? String(s.cover) : "" };
       const split = feeBreakdown(budget, wanted, reward);
       if (split.overspent)
         throw new UserError(

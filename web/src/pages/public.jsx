@@ -155,7 +155,6 @@ export function Home({ onApply, setStudyQuery }) {
         <Partners />
         <Doors />
         <Money />
-        <Faq />
 
       </div>
     </>
@@ -397,215 +396,6 @@ function Partners() {
           <span className="soft">Hover or tap any of them to see what it does here.</span>
         )}
       </p>
-    </section>
-  );
-}
-
-/**
- * The questions people actually arrive with, grouped by who is asking.
- *
- * Three groups rather than one long list, because a participant and a researcher want
- * different things and neither should have to read the other's half. On a wide screen the
- * chosen question sits beside its answer; narrow, it opens underneath, which is the only
- * shape that works when there is no room for two columns.
- */
-const FAQ = [
-  {
-    group: "Taking part",
-    seg: "Taking part",
-    items: [
-      {
-        q: "What is HumAIn Labs?",
-        a: "A place to find research studies that pay, run by researchers whose identity and institution have been checked. You apply to the ones that fit, do the work, and get paid when the researcher confirms you finished.",
-      },
-      {
-        q: "Does it cost anything to join?",
-        a: "No. Taking part is free, and there is nothing to pay at any point. The money moves one way: from the researcher to you.",
-      },
-      {
-        q: "How do I know a study is real?",
-        a: "Only researchers who have verified both their identity and their institutional email can have a study shown to participants. Each profile carries a verification level you can see before you apply, and the institution is matched against the global research register.",
-      },
-      {
-        q: "What happens to my answers?",
-        a: "They go to the researcher running that study, and the terms they set out on the study page govern what happens next. We keep your application and the fact you completed it. Your contact details are never handed to anyone who hasn't accepted you onto a study.",
-      },
-      {
-        q: "Can I withdraw after applying?",
-        a: "Yes, at any point before you complete the work. A withdrawn application stops counting towards the study and nothing is held against you.",
-      },
-    ],
-  },
-  {
-    group: "Running a study",
-    seg: "Running a study",
-    items: [
-      {
-        q: "Who can post a study?",
-        a: "Anyone with a verified researcher profile. That means an identity check and an email at a recognised institution. Until both are done your studies stay visible to you alone.",
-      },
-      {
-        q: "How does verification work?",
-        a: "You search for your institution against the global research register, confirm an email at its domain, and verify your identity. Each step raises your level, and the level is shown on your public profile so participants know what has been checked.",
-      },
-      {
-        q: "Can I run a study as a group?",
-        a: "Yes. Create a research group, add the people in it, and attach a study to it when you post. The group gets a page of its own with its studies, openings and publications.",
-      },
-      {
-        q: "What if I add a colleague who doesn't agree?",
-        a: "They are asked, not told. Listing somebody as a supervisor or a group member sends them a request, and the link only appears on either profile once they accept it.",
-      },
-    ],
-  },
-  {
-    group: "Money and payments",
-    seg: "The money",
-    items: [
-      {
-        q: "How much does HumAIn Labs keep?",
-        a: `${FEE_PERCENT} of a study's budget. It comes out of what the researcher pays in, not out of a participant's reward \u2014 the figure a study advertises is the figure that reaches the person who did the work. The split is shown on the study form before a researcher commits to anything.`,
-      },
-      {
-        q: "What happens if a study is cancelled, or never fills?",
-        a: "Whatever has not been earned goes back to the researcher. Anyone who had already completed the work is still paid for it; cancelling a study does not cancel work that was done before it.",
-      },
-      {
-        q: "Can a researcher lower the reward after I've applied?",
-        a: "No. The reward, the budget, the number of participants and the closing dates are all locked the moment a study is posted \u2014 the researcher cannot change any of them afterwards, because people have already applied on the strength of them.",
-      },
-      {
-        q: "Will I owe tax on what I earn?",
-        a: "Probably, depending on where you live and how much you earn overall \u2014 in most places this counts as income and is yours to declare. We don't deduct anything at source and we can't advise on your situation, so check with your local tax authority if you're unsure.",
-      },
-      {
-        q: "A researcher hasn't confirmed my completed study. What now?",
-        a: "Tell us and we'll look into it. Get in touch with the study name and roughly when you finished, and we'll chase the researcher and sort out the reward.",
-      },
-    ],
-  },
-];
-
-function Faq() {
-  const [tab, setTab] = useState(0);
-  const [open, setOpen] = useState(0);
-  const [seen, setSeen] = useState(false);
-  const listRef = useRef(null);
-  const markerRef = useRef(null);
-  const items = FAQ[tab].items;
-
-  // The rows arrive once, when the section first comes into view — not on every scroll
-  // past it, which turns a nice touch into a twitch.
-  useEffect(() => {
-    const el = listRef.current;
-    if (!el || seen) return;
-    if (reducedMotion() || !("IntersectionObserver" in window)) return setSeen(true);
-    const io = new IntersectionObserver(
-      ([e]) => { if (e.isIntersecting) { setSeen(true); io.disconnect(); } },
-      { rootMargin: "-12% 0px" }
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [seen]);
-
-  // A bar that slides down the left edge to whichever question is open, sized to that
-  // question's own row. Measured rather than guessed, because the rows are different
-  // heights once a question wraps onto a second line.
-  useEffect(() => {
-    const list = listRef.current;
-    const bar = markerRef.current;
-    if (!list || !bar) return;
-    const place = () => {
-      const row = list.children[open];
-      const head = row && row.querySelector("button");
-      if (!head) return bar.style.setProperty("--qa-on", "0");
-      // Measured from the boxes rather than offsetTop: the rows carry a transform
-      // while they are arriving, and that is enough to make offsetTop report zero
-      // for every one of them.
-      const top = head.getBoundingClientRect().top - bar.parentElement.getBoundingClientRect().top;
-      bar.style.setProperty("--qa-y", Math.round(top) + "px");
-      bar.style.setProperty("--qa-h", Math.round(head.getBoundingClientRect().height) + "px");
-      bar.style.setProperty("--qa-on", "1");
-    };
-    place();
-    // Again on the next frame, in case the rows are still sliding into place.
-    const frame = requestAnimationFrame(place);
-    // Rows change height when the window narrows and a question rewraps.
-    const ro = new ResizeObserver(place);
-    ro.observe(list);
-    return () => { cancelAnimationFrame(frame); ro.disconnect(); };
-  }, [open, tab]);
-
-  return (
-    <section className="home-sec qa" aria-labelledby="faq-title">
-      <div className="qa-aside">
-        <h2 className="h2big" id="faq-title">Questions,<br />answered</h2>
-        <p className="qa-lede">
-          The things people ask before they start — whether you're taking part, running a study, or
-          wondering where the money sits in between.
-        </p>
-        <p className="qa-more">
-          Not here? <a href="#/help">Ask us directly</a> and we'll answer.
-        </p>
-      </div>
-
-      <div className="qa-main">
-        <div className="qa-filters" role="tablist" aria-label="Question groups">
-          {FAQ.map((g, i) => (
-            <button
-              key={g.group}
-              type="button"
-              role="tab"
-              id={`faq-tab-${i}`}
-              aria-selected={i === tab}
-              aria-controls="faq-rows"
-              className={i === tab ? "on" : undefined}
-              onClick={() => {
-                setTab(i);
-                setOpen(0);
-              }}
-            >
-              {g.seg}
-              <span className="qa-count">{g.items.length}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="qa-wrap">
-          <span className="qa-marker" ref={markerRef} aria-hidden="true" />
-          <ul
-            className={"qa-rows" + (seen ? " in" : "")}
-            id="faq-rows"
-            role="tabpanel"
-            aria-labelledby={`faq-tab-${tab}`}
-            ref={listRef}
-            key={FAQ[tab].group}
-          >
-            {items.map((it, i) => {
-              const on = i === open;
-              return (
-                <li key={it.q} className={on ? "on" : undefined} style={{ "--i": i }}>
-                  {/* One open at a time, and clicking the open one shuts it: a row that
-                      cannot be closed leaves the reader no way back to the list. */}
-                  <button type="button" aria-expanded={on} onClick={() => setOpen(on ? -1 : i)}>
-                    <span className="qa-q">{it.q}</span>
-                    <span className="qa-mark" aria-hidden="true" />
-                  </button>
-                  {/* The panel keeps its place in the document and is opened by letting
-                      its grid row grow from nothing, which animates the height without
-                      anyone having to measure it. `inert` keeps a shut answer out of the
-                      tab order and out of a screen reader's way. */}
-                  <div className="qa-a" {...(on ? {} : { inert: "" })}>
-                    <div>
-                      <p>{it.a}</p>
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      </div>
     </section>
   );
 }
@@ -1158,6 +948,94 @@ export function About() {
   );
 }
 
+/**
+ * The questions people actually arrive with, grouped by who is asking.
+ *
+ * Three groups rather than one long list, because a participant and a researcher want
+ * different things and neither should have to read the other's half. The help page is the
+ * only thing that reads this now: the home page used to carry a short version as well,
+ * and two places asking the same questions was one too many.
+ */
+const FAQ = [
+  {
+    group: "Taking part",
+    blurb: "For anyone thinking about joining a study, or part-way through one.",
+    seg: "Taking part",
+    items: [
+      {
+        q: "What is HumAIn Labs?",
+        a: "A place to find research studies that pay, run by researchers whose identity and institution have been checked. You apply to the ones that fit, do the work, and get paid when the researcher confirms you finished.",
+      },
+      {
+        q: "Does it cost anything to join?",
+        a: "No. Taking part is free, and there is nothing to pay at any point. The money moves one way: from the researcher to you.",
+      },
+      {
+        q: "How do I know a study is real?",
+        a: "Only researchers who have verified both their identity and their institutional email can have a study shown to participants. Each profile carries a verification level you can see before you apply, and the institution is matched against the global research register.",
+      },
+      {
+        q: "What happens to my answers?",
+        a: "They go to the researcher running that study, and the terms they set out on the study page govern what happens next. We keep your application and the fact you completed it. Your contact details are never handed to anyone who hasn't accepted you onto a study.",
+      },
+      {
+        q: "Can I withdraw after applying?",
+        a: "Yes, at any point before you complete the work. A withdrawn application stops counting towards the study and nothing is held against you.",
+      },
+    ],
+  },
+  {
+    group: "Running a study",
+    blurb: "For researchers posting work, and the groups they run it with.",
+    seg: "Running a study",
+    items: [
+      {
+        q: "Who can post a study?",
+        a: "Anyone with a verified researcher profile. That means an identity check and an email at a recognised institution. Until both are done your studies stay visible to you alone.",
+      },
+      {
+        q: "How does verification work?",
+        a: "You search for your institution against the global research register, confirm an email at its domain, and verify your identity. Each step raises your level, and the level is shown on your public profile so participants know what has been checked.",
+      },
+      {
+        q: "Can I run a study as a group?",
+        a: "Yes. Create a research group, add the people in it, and attach a study to it when you post. The group gets a page of its own with its studies, openings and publications.",
+      },
+      {
+        q: "What if I add a colleague who doesn't agree?",
+        a: "They are asked, not told. Listing somebody as a supervisor or a group member sends them a request, and the link only appears on either profile once they accept it.",
+      },
+    ],
+  },
+  {
+    group: "Money and payments",
+    blurb: "Fees, tax, and what happens when something goes wrong.",
+    seg: "The money",
+    items: [
+      {
+        q: "How much does HumAIn Labs keep?",
+        a: `${FEE_PERCENT} of a study's budget. It comes out of what the researcher pays in, not out of a participant's reward \u2014 the figure a study advertises is the figure that reaches the person who did the work. The split is shown on the study form before a researcher commits to anything.`,
+      },
+      {
+        q: "What happens if a study is cancelled, or never fills?",
+        a: "Whatever has not been earned goes back to the researcher. Anyone who had already completed the work is still paid for it; cancelling a study does not cancel work that was done before it.",
+      },
+      {
+        q: "Can a researcher lower the reward after I've applied?",
+        a: "No. The reward, the budget, the number of participants and the closing dates are all locked the moment a study is posted \u2014 the researcher cannot change any of them afterwards, because people have already applied on the strength of them.",
+      },
+      {
+        q: "Will I owe tax on what I earn?",
+        a: "Probably, depending on where you live and how much you earn overall \u2014 in most places this counts as income and is yours to declare. We don't deduct anything at source and we can't advise on your situation, so check with your local tax authority if you're unsure.",
+      },
+      {
+        q: "A researcher hasn't confirmed my completed study. What now?",
+        a: "Tell us and we'll look into it. Get in touch with the study name and roughly when you finished, and we'll chase the researcher and sort out the reward.",
+      },
+    ],
+  },
+];
+
 /* ================= help and contact ================= */
 
 /**
@@ -1174,8 +1052,29 @@ export function Help() {
   const [open, setOpen] = useState(null);
   const needle = q.trim().toLowerCase();
 
-  const all = FAQ.flatMap((g) => g.items.map((it) => ({ ...it, group: g.seg })));
-  const hits = needle ? all.filter((it) => (it.q + " " + it.a + " " + it.group).toLowerCase().includes(needle)) : all;
+  // Grouped while you are reading, and still grouped while you are searching — but a
+  // search runs across all of them at once, because somebody who has typed "tax" wants
+  // the answer and does not care which of three headings it was filed under.
+  const match = (it) => (it.q + " " + it.a).toLowerCase().includes(needle);
+  const groups = FAQ.map((g) => ({ ...g, items: needle ? g.items.filter(match) : g.items })).filter((g) => g.items.length);
+  const found = groups.reduce((n, g) => n + g.items.length, 0);
+
+  const row = (it, key) => {
+    const on = open === key;
+    return (
+      <div className={"help-row" + (on ? " on" : "")} key={key}>
+        <button type="button" aria-expanded={on} onClick={() => setOpen(on ? null : key)}>
+          <span className="help-q">{it.q}</span>
+          <Icon.chev />
+        </button>
+        <div className="help-a" {...(on ? {} : { inert: "" })}>
+          <div>
+            <p>{it.a}</p>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="help">
@@ -1209,45 +1108,29 @@ export function Help() {
       </section>
 
       <div className="wrap help-body">
-        <section className="help-faq">
-          <div className="help-aside">
-            <p className="help-eyebrow">Support</p>
-            <h2>Questions</h2>
-            <p className="soft">
-              {needle
-                ? `${plural(hits.length, "answer", "answers")} matching “${q.trim()}”.`
-                : "Answers to what people ask most, across taking part, running a study and the money in between."}
-            </p>
-          </div>
+        {needle && (
+          <p className="help-found" aria-live="polite">
+            {found ? `${plural(found, "answer", "answers")} matching \u201C${q.trim()}\u201D.` : `Nothing matches \u201C${q.trim()}\u201D.`}
+          </p>
+        )}
 
-          <div className="help-list">
-            {hits.length === 0 && (
-              <p className="help-none">
-                Nothing matches that. Try a different word, or <a href={`mailto:${SITE.contactEmail}`}>write to us</a> and
-                we'll answer it directly.
-              </p>
-            )}
-            {hits.map((it, i) => {
-              const on = open === i;
-              return (
-                <div className={"help-row" + (on ? " on" : "")} key={it.q}>
-                  <button type="button" aria-expanded={on} onClick={() => setOpen(on ? null : i)}>
-                    <span>
-                      <span className="help-q">{it.q}</span>
-                      <span className="help-tag">{it.group}</span>
-                    </span>
-                    <Icon.chev />
-                  </button>
-                  <div className="help-a" {...(on ? {} : { inert: "" })}>
-                    <div>
-                      <p>{it.a}</p>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+        {needle && !found ? (
+          <p className="help-none">
+            Try a different word, or <a href={`mailto:${SITE.contactEmail}`}>write to us</a> and we'll
+            answer it directly.
+          </p>
+        ) : (
+          groups.map((g) => (
+            <section className="help-group" key={g.group}>
+              <div className="help-aside">
+                <p className="help-eyebrow">{g.seg}</p>
+                <h2>{g.group}</h2>
+                <p className="soft">{g.blurb}</p>
+              </div>
+              <div className="help-list">{g.items.map((it) => row(it, g.group + "|" + it.q))}</div>
+            </section>
+          ))
+        )}
 
         <section className="help-contact" id="contact">
           <h2>Still stuck?</h2>

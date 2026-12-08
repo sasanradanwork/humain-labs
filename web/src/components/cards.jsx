@@ -4,6 +4,7 @@ import { AUTH, S, applied, byId, groupsOf, memberResearchers, role, studyGroupNa
 import { fmtDate, plural, trendFor, uniq } from "../lib/util.js";
 import { navigate } from "../lib/ui.jsx";
 import { CardPattern } from "./guilloche.jsx";
+import { coverSrc } from "../data/covers/index.js";
 import { useState } from "react";
 import { useUI } from "../lib/ui.jsx";
 import { usePhoto } from "../lib/photos.js";
@@ -117,7 +118,9 @@ export function StudyCard({ study: s, onApply }) {
   return (
     <article className="card">
       <div className="cover">
-        <Cover seed={s.id} label={s.field} />
+        {/* A picture if the researcher chose one, and the generated pattern if not, so a
+            study posted before the picker existed still looks like the others. */}
+        {coverSrc(s.cover) ? <img className="cover-pic" src={coverSrc(s.cover)} alt="" loading="lazy" /> : <Cover seed={s.id} label={s.field} />}
         <span className="chip">{s.field}</span>
       </div>
       <div className="body">

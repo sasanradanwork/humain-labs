@@ -14,6 +14,7 @@ const BIO_WORDS = 300;
 const { harvardAuthors } = require("./harvard");
 const { writingNames, listsAuthor, wrongAuthorMessage } = require("./authors");
 const A = require("./accounts");
+const { isCover } = require("./covers");
 const { HttpError, bad } = V;
 
 const newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 16);
@@ -939,6 +940,9 @@ async function normalizeStudy(repo, me, b) {
     description: V.str(b.description, "What's involved", { required: true, max: 2000 }),
     criteria: V.str(b.criteria, "Who can take part", { required: true, max: 400 }),
     groupId: V.str(b.groupId, "Group", { max: 64 }),
+    // One of ours or nothing. The card draws whatever this names, so an id we do not
+    // recognise is dropped rather than stored and drawn later.
+    cover: isCover(b.cover) ? String(b.cover) : "",
     closesAt: V.date(b.closesAt, "Closing date"),
     // The researcher funds the study up front: the budget pays the platform fee and every participant's reward.
     budget: V.money(b.budget, "Study budget", { min: 1, max: 1000000, required: true }),

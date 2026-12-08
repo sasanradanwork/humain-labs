@@ -2066,3 +2066,44 @@ test("a visitor is told how many groups someone is in, without being told who el
   assert.equal(after.groups.some((x) => x.name === "Quiet Lab"), false);
   assert.equal(after.groupCounts[lead.id], 1, "a private group stays out of the public count");
 });
+
+test("a study can only carry a picture we actually have, and the web and API copies agree", async () => {
+  const vm = require("node:vm");
+  const src = fs
+    .readFileSync(path.join(__dirname, "../../web/src/lib/covers.js"), "utf8")
+    .replace(/export (const|function)/g, "$1");
+  const ctx = {};
+  vm.runInNewContext(src + ";__out = { ids: COVER_IDS, hits: (q) => searchCovers(q).map((c) => c.id), ok: isCover };", ctx);
+  const api = require("../src/lib/covers");
+
+  // The two copies hold the same pictures and rank a search the same way.
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.__out.ids)), api.COVER_IDS);
+  for (const q of ["robot", "ai", "online", "network", "human computer interaction", "zzz", ""]) {
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(ctx.__out.hits(q))),
+      api.searchCovers(q).map((c) => c.id),
+      `search for "${q}" should agree`
+    );
+  }
+
+  // Tags are there to be typed at, so the words someone would actually use must land.
+  assert.deepEqual(api.searchCovers("robot").map((c) => c.id), ["robot-human-hands"]);
+  assert.deepEqual(api.searchCovers("internet").map((c) => c.id), ["network-cables"]);
+  assert.equal(api.searchCovers("qwertyuiop").length, 0);
+  // Every picture is reachable by something other than its own id.
+  for (const c of api.COVERS) assert.ok(api.searchCovers(c.tags[0]).some((h) => h.id === c.id), `${c.id} should be findable by "${c.tags[0]}"`);
+
+  // A card draws whatever the study names, so anything we do not recognise is refused
+  // rather than stored and drawn later.
+  for (const bad of ["../../etc/passwd", "https://example.com/x.png", "<script>", "", null, undefined, 0]) {
+    assert.equal(api.isCover(bad), false, `${JSON.stringify(bad)} should not be a picture`);
+  }
+
+  const repo = fresh();
+  const me = await verifiedProfile(repo, "u-cov", { name: "Cov Lead", handle: "covlead" });
+  assert.ok(me.id);
+  const post = async (cover) => (await H.createStudy({ repo, principal: user("u-cov"), body: { title: "Cover test", description: "A study about covers.", criteria: "18+", format: "Online", closesAt: soon(), ...TL(), cover } })).json;
+  assert.equal((await post("robot-human-hands")).cover, "robot-human-hands");
+  assert.equal((await post("https://example.com/evil.png")).cover, "", "an unknown picture is dropped, not stored");
+  assert.equal((await post(undefined)).cover, "", "and no picture is fine");
+});

@@ -6,6 +6,8 @@ import { harvardAuthors } from "../lib/harvard.js";
 import { COUNTRY_NAMES } from "../lib/lists.js";
 import { Avatar, Flag, Icon } from "./ui.jsx";
 import { S } from "../lib/store.js";
+import { COVERS, isCover, searchCovers } from "../lib/covers.js";
+import { coverSrc } from "../data/covers/index.js";
 
 export function ChoiceField({ label, name, options, required = false, defaultValue = "", hint, placeholder = "Choose from the list" }) {
   return (
@@ -313,6 +315,80 @@ export function GroupSearch({ label = "Research group", name = "groupId", groups
           )}
         </div>
       )}
+    </Field>
+  );
+}
+
+/**
+ * Choosing the picture that goes on a study's card.
+ *
+ * A search rather than a wall of thumbnails, because the set will grow and a grid of
+ * sixty is worse than a box you type two words into. The tags on each picture are written
+ * to match what a researcher would actually type — a study about remote work finds the
+ * network photograph through "online" and "internet", not through "cables".
+ *
+ * Nothing is required. A study with no picture keeps the generated pattern the cards have
+ * always drawn, which is why "No picture" is an option rather than an empty state.
+ */
+export function CoverSearch({ name = "cover", defaultValue = "", label = "Card picture", hint }) {
+  const [picked, setPicked] = useState(defaultValue && isCover(defaultValue) ? defaultValue : "");
+  const [q, setQ] = useState("");
+  const chosen = picked ? COVERS.find((c) => c.id === picked) : null;
+  // The one in use is always on screen, pinned first, even when the current search does
+  // not match it — otherwise typing a new word hides what you picked and the only way
+  // back to it is to remember what you searched for.
+  const found = searchCovers(q, 6).filter((c) => c.id !== picked);
+  const hits = chosen ? [chosen, ...found].slice(0, 6) : found;
+
+  return (
+    <Field label={label} hint={hint}>
+      <input type="hidden" name={name} value={picked} />
+      <div className="cpick">
+        <div className="cpick-search">
+          <Icon.search />
+          <input
+            value={q}
+            maxLength="60"
+            placeholder="Search pictures — try “ai”, “lab”, “online”"
+            aria-label="Search the pictures"
+            autoComplete="off"
+            // Enter would otherwise submit the whole study form.
+            onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </div>
+
+        {hits.length === 0 ? (
+          <p className="cpick-none small soft">Nothing matches that. Try a broader word, or leave the picture out.</p>
+        ) : (
+          <ul className="cpick-grid">
+            {hits.map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  className={"cpick-opt" + (picked === c.id ? " on" : "")}
+                  aria-pressed={picked === c.id}
+                  // Picking the one already picked takes it off again.
+                  onClick={() => setPicked(picked === c.id ? "" : c.id)}
+                >
+                  <img src={coverSrc(c.id)} alt="" loading="lazy" />
+                  <span>{c.label}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <p className="cpick-say small soft" aria-live="polite">
+          {chosen ? (
+            <>
+              Using <strong>{chosen.label}</strong>. <button type="button" className="link" onClick={() => setPicked("")}>Use the pattern instead</button>
+            </>
+          ) : (
+            "No picture chosen — the card will draw its usual pattern."
+          )}
+        </p>
+      </div>
     </Field>
   );
 }

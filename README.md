@@ -63,6 +63,14 @@ The rail names what the product actually depends on — hosting, identity checks
 
 The questions list has two pieces of behaviour worth knowing about. A bar slides down the left edge to the open question and sizes itself to that row; it is measured from `getBoundingClientRect`, not `offsetTop`, because the rows carry a transform while they are arriving and that alone is enough to make `offsetTop` report zero for every one of them. The answers open by letting a grid row grow from `0fr` to `1fr`, which animates the height without measuring anything, and a shut answer carries `inert` so it stays out of the tab order.
 
+## Study card pictures
+
+A researcher picks a picture for a study card from a fixed library rather than uploading one. An open upload field on a public card is a licensing problem, a moderation problem and a performance problem at once; a fixed set sidesteps all three, and the study stores only which picture, so a card cannot carry anything nobody has looked at.
+
+The catalogue is a mirrored pair, `api/src/lib/covers.js` and `web/src/lib/covers.js`, holding each picture's id, label and tags, with a test that runs both copies and compares their search results. The id-to-file mapping lives separately in `web/src/data/covers/index.js`, because the server has no bundler and no business knowing about image files — it validates the id and nothing else. `normalizeStudy` stores an id only if `isCover` recognises it, so an unknown value is dropped rather than stored and drawn later.
+
+Tags are written for what a researcher would type, not what is in the frame: a study about remote work finds the network photograph through "online" and "internet", not through "cables". To add a picture, crop it to 16:9, put it in `web/src/data/covers/`, add it to both copies of the catalogue and to the file map, and give it tags generously.
+
 ## Help and contact
 
 `#/help` is the long version of the questions, for somebody who came looking; the home page carries the short version. Both read the same `FAQ` array in `web/src/pages/public.jsx`, so an answer is written once. The help page flattens the groups and searches across all of them at once, on the grounds that a person with a problem does not know which of three headings it lives under, and tags each row with the group it came from instead.

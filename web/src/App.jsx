@@ -169,6 +169,9 @@ export default function App() {
         : TITLES[route.page];
     document.title = `${name} · HumAIn Labs`;
     document.body.classList.toggle("on-home", route.page === "home");
+    // The help page opens on a full-width photograph, so like the home page it starts
+    // against the header rather than below the usual band of padding.
+    document.body.classList.toggle("on-help", route.page === "help");
     document.body.classList.toggle("on-status", route.page === "status" && !route.id);
     document.body.dataset.role = role();
   }, [route, backend, AUTH.researcher]);
