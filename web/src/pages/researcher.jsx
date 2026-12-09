@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { PubFigures } from "../components/charts.jsx";
 import { PhotoField } from "../components/photo.jsx";
 import { Avatar, Icon, LinkedInLink, ScholarLink, Cover, DeadlinePill, VerifiedBadge, UnverifiedBadge, sortByName } from "../components/ui.jsx";
-import { GroupCard, ResearcherCard, Toolbar, groupHref, researcherHref, lookingFor, APP_STAGES } from "../components/cards.jsx";
+import { GroupCard, StudyCard, ResearcherCard, Toolbar, groupHref, researcherHref, lookingFor, APP_STAGES } from "../components/cards.jsx";
 import { AUTH, S, appCount, byId, canEditGroup, groupStudies, groupsOf, memberResearchers, role, setIntent } from "../lib/store.js";
 import { DAY_MS, fmtDate, FORMATS, gidKey, isOpen, makeHandle, matches, normCountry, OPENING_TYPES, plural, ROLE_SUGGESTIONS, sortName, today, uniq } from "../lib/util.js";
 import { Field, Form, SubmitButton, navigate, replaceRoute, useUI } from "../lib/ui.jsx";
@@ -449,12 +449,18 @@ const SetupPrompt = () => (
 
 
 // A date that is fixed once the study is posted, shown as plain text in its place.
-function LockedDate({ label, value }) {
+/**
+ * A date that cannot change. It is still sent with the form: the server asks for the
+ * whole study on an edit, so a value that is only shown and never submitted comes
+ * back as a missing required field and the save fails.
+ */
+function LockedDate({ label, name, value }) {
   return (
     <Field label={label}>
       <p className="locked-val">
         {value ? fmtDate(value) : "Not set"} <span className="small soft">fixed</span>
       </p>
+      {name && <input type="hidden" name={name} value={value || ""} readOnly />}
     </Field>
   );
 }
@@ -701,236 +707,437 @@ export function StudyEditor({ route, onDelete }) {
   const maxDate = new Date(Date.now() + 365 * DAY_MS).toISOString().slice(0, 10);
   // Dates and money participants depend on are fixed once the study is posted.
   const locked = !!existing;
-  const [money, setMoney] = useState({
-    participantsWanted: s.participantsWanted ?? "",
-    rewardEach: s.rewardEach ?? "",
-  });
-  const onMoney = (k) => (e) => setMoney((m) => ({ ...m, [k]: e.target.value }));
   const back = existing ? `#/studies/${encodeURIComponent(existing.id)}` : "#/studies";
+
   return (
     <div className="wrap">
-      <div className="editor">
-        <a className="back" href={back}>
-          &larr; {existing ? existing.title : "Studies"}
-        </a>
-        <h1 style={{ marginTop: 14 }}>{existing ? "Edit study" : "Post a new study"}</h1>
-        <p className="soft lead">
-          Posted as {me.name}, {me.institution}. Fields marked * are required.
-        </p>
-        <Form
-          onSubmit={async (d) => {
-            // The screening fields are flat in the form, as form fields have to be.
-            // They travel as one object, which is how the study holds them.
-            const { ageMin, ageMax, countries, languages, employment, education, sex, ...rest } = d;
-            const saved = await backend.saveStudy(
-              { ...rest, eligibility: { ageMin, ageMax, countries, languages, employment, education, sex } },
-              existing?.id
-            );
-            toast(existing ? "Study saved." : "Study published.");
-            navigate(`#/studies/${encodeURIComponent(saved?.id || existing?.id || "")}`);
-          }}
-        >
-          <div className="stack" style={{ marginTop: 16 }}>
-            <Field label="Study title" required>
-              <input name="title" required maxLength="160" defaultValue={s.title || ""} autoFocus />
-            </Field>
-            <div className="row2">
-              <ChoiceField label="Field" name="field" options={FIELDS} required defaultValue={s.field} />
-              <CountryField required defaultValue={s.country} />
-            </div>
-            <CoverSearch
-              defaultValue={s.cover || ""}
-              field={s.field || ""}
-              hint={<div className="counter" style={{ textAlign: "left" }}>Optional. This is the first thing a participant sees in the list.</div>}
-            />
-            <GroupSearch
-              groups={mine}
-              defaultValue={s.groupId || ""}
-              hint={<div className="counter" style={{ textAlign: "left" }}>Optional. Leave it empty if the study isn't run by one of your groups.</div>}
-            />
-            <div className="row2">
-              <Field label="Format">
-                <select name="format" defaultValue={s.format || "Online"}>
-                  {FORMATS.map((f) => (
-                    <option key={f}>{f}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Time needed">
-                <input name="duration" maxLength="120" defaultValue={s.duration || ""} placeholder="e.g. 30 min survey" />
-              </Field>
-            </div>
-            <div className="row2">
-              <Field label="Reward, as participants see it">
-                <input name="compensation" maxLength="120" defaultValue={s.compensation || ""} placeholder="e.g. £20 bank transfer" />
-              </Field>
-              <Field label="Applications close on" required>
-                <input name="closesAt" type="date" required min={today()} max={maxDate} defaultValue={s.closesAt || ""} />
-              </Field>
-            </div>
+      <StudyForm
+        s={s}
+        e={e}
+        me={me}
+        mine={mine}
+        existing={existing}
+        locked={locked}
+        maxDate={maxDate}
+        back={back}
+        onDelete={onDelete}
+      />
+    </div>
+  );
+}
 
-            <fieldset className="tl-form">
-              <legend>Places and reward</legend>
-              <p className="small soft" style={{ marginTop: 0 }}>
-                {locked
-                  ? "The reward is fixed once a study is posted, because people applied on the strength of it. You can open more places whenever you like — nothing is charged for a place until somebody takes it."
-                  : "You're charged as people take part, not up front. Say how many you want and what each is paid, and we'll show you what it comes to."}
-              </p>
-              <div className="row2">
-                <Field label="Places" required>
-                  <input
-                    name="participantsWanted"
-                    type="number"
-                    required
-                    min="1"
-                    max="10000"
-                    step="1"
-                    inputMode="numeric"
-                    value={money.participantsWanted}
-                    onChange={onMoney("participantsWanted")}
-                    placeholder="e.g. 20"
-                  />
-                </Field>
-                <Field label="Reward for each participant (£)" required>
-                  <input
-                    name="rewardEach"
-                    type="number"
-                    required
-                    min="0.01"
-                    max="100000"
-                    step="0.01"
-                    inputMode="decimal"
-                    value={money.rewardEach}
-                    onChange={onMoney("rewardEach")}
-                    placeholder="e.g. 20"
-                    disabled={locked}
-                  />
-                </Field>
-              </div>
-              <CostPreview {...money} />
-              <ReachPreview participantsWanted={money.participantsWanted} />
-            </fieldset>
+/* The sections, in the order they are worked through. `needs` lists what has to be
+   filled in before a section counts as done, which is what the rail reports. */
+const STUDY_PARTS = [
+  { id: "about", n: "The study", needs: ["title", "field", "country"], hint: "What it is and where it sits" },
+  { id: "involved", n: "What's involved", needs: ["description", "criteria"], hint: "What a participant actually does" },
+  { id: "places", n: "Places and reward", needs: ["participantsWanted", "rewardEach"], hint: "How many, and what each is paid" },
+  { id: "who", n: "Who can take part", needs: [], hint: "Optional screening" },
+  { id: "when", n: "Timeline", needs: ["closesAt", "eligibilityStart", "eligibilityEnd", "experimentStart", "experimentEnd", "validationEnd", "endDate"], hint: "Six dates, in order" },
+];
 
-            <fieldset className="tl-form">
-              <legend>Study timeline</legend>
-              <div className="row2">
-                <Field label="Eligibility window opens" required>
-                  <input name="eligibilityStart" type="date" required min={today()} max={maxDate} defaultValue={s.eligibilityStart || ""} />
-                </Field>
-                <Field label="Eligibility window closes" required>
-                  <input name="eligibilityEnd" type="date" required min={today()} max={maxDate} defaultValue={s.eligibilityEnd || ""} />
-                </Field>
-              </div>
-              <div className="row2">
-                <Field label="Experiment starts" required>
-                  <input name="experimentStart" type="date" required min={today()} max={maxDate} defaultValue={s.experimentStart || ""} />
-                </Field>
-                <Field label="Experiment ends" required>
-                  <input name="experimentEnd" type="date" required min={today()} max={maxDate} defaultValue={s.experimentEnd || ""} />
-                </Field>
-              </div>
-              <div className="row2">
-                {locked ? (
-                  <LockedDate label="Validation complete by" value={s.validationEnd} />
-                ) : (
-                  <Field label="Validation complete by" required>
-                    <input name="validationEnd" type="date" required min={today()} max={maxDate} defaultValue={s.validationEnd || ""} />
-                  </Field>
-                )}
-                {locked ? (
-                  <LockedDate label="Study ends on" value={s.endDate} />
-                ) : (
-                  <Field label="Study ends on" required>
-                    <input name="endDate" type="date" required min={today()} max={maxDate} defaultValue={s.endDate || ""} />
-                  </Field>
-                )}
-              </div>
-              {locked && (
-                <p className="small soft">
-                  The validation and end dates are fixed, so participants know when they will be paid. The dates before them can still move, as long as
-                  they stay in order.
-                </p>
-              )}
-            </fieldset>
+/**
+ * Posting a study asks about twenty-five questions, which as one column is a wall.
+ *
+ * So: the questions on the right in named sections, and on the left a rail that says
+ * which are done and what is left, with the card a participant will see built
+ * underneath it as the answers come in. The rail follows the section being worked on
+ * rather than needing to be driven, and nothing is hidden behind a step — editing one
+ * field on a posted study should never mean walking through a wizard.
+ */
+function StudyForm({ s, e, me, mine, existing, locked, maxDate, back, onDelete }) {
+  const { backend, toast } = useUI();
+  const form = useRef(null);
+  const [live, setLive] = useState(() => ({ ...s }));
+  const [here, setHere] = useState("about");
 
-            <Field label="What's involved" required>
-              <textarea name="description" rows="3" required maxLength="2000" defaultValue={s.description || ""} />
-            </Field>
-            <Field label="Who can take part" required>
-              <input name="criteria" required maxLength="400" defaultValue={s.criteria || ""} placeholder="e.g. 18+, living in the UK" />
-            </Field>
+  // One read of the form after any change, which keeps the rail, the costs and the
+  // preview from each tracking the same fields separately.
+  const read = () => {
+    const f = form.current;
+    if (!f) return;
+    const get = (n) => (f.querySelector(`[name="${n}"]`) || {}).value || "";
+    setLive((was) => ({
+      ...was,
+      title: get("title"), field: get("field"), country: get("country"),
+      format: get("format"), duration: get("duration"), criteria: get("criteria"),
+      description: get("description"), cover: get("cover"), closesAt: get("closesAt"),
+      groupId: get("groupId"),
+      participantsWanted: get("participantsWanted"), rewardEach: get("rewardEach"),
+      eligibilityStart: get("eligibilityStart"), eligibilityEnd: get("eligibilityEnd"),
+      experimentStart: get("experimentStart"), experimentEnd: get("experimentEnd"),
+      validationEnd: get("validationEnd"), endDate: get("endDate"),
+    }));
+  };
+  useEffect(read, []);
+
+  // Which section is being worked on. Watched rather than clicked, so the rail is
+  // right whether you used it or just scrolled.
+  useEffect(() => {
+    const parts = STUDY_PARTS.map((p) => document.getElementById(`part-${p.id}`)).filter(Boolean);
+    if (!parts.length) return;
+    const pick = () => {
+      let on = parts[0];
+      for (const el of parts) if (el.getBoundingClientRect().top <= 150) on = el;
+      setHere(on.id.replace("part-", ""));
+    };
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        pick();
+      });
+    };
+    pick();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  const done = (p) => p.needs.length > 0 && p.needs.every((n) => String(live[n] ?? "").trim() !== "");
+  const left = STUDY_PARTS.filter((p) => p.needs.length && !done(p)).length;
+
+  /** A workable run of dates from the closing date, for anyone who would rather not
+      pick six in a row. Nothing is imposed: it fills the empty boxes and stops. */
+  const suggest = () => {
+    const f = form.current;
+    const from = f.querySelector('[name="closesAt"]').value;
+    if (!from) return toast("Pick the closing date first and I'll work the rest out from it.");
+    const day = (n) => new Date(new Date(from).getTime() + n * DAY_MS).toISOString().slice(0, 10);
+    const runs = { eligibilityStart: 1, eligibilityEnd: 5, experimentStart: 7, experimentEnd: 28, validationEnd: 35, endDate: 42 };
+    let put = 0;
+    for (const [name, days] of Object.entries(runs)) {
+      const el = f.querySelector(`[name="${name}"]`);
+      if (!el || el.value || el.disabled) continue;
+      el.value = day(days);
+      put++;
+    }
+    read();
+    toast(put ? `Filled ${put} ${put === 1 ? "date" : "dates"} — change any of them.` : "Those dates are already set.");
+  };
+
+  return (
+    <div className="editor">
+      <a className="back" href={back}>
+        &larr; {existing ? existing.title : "Studies"}
+      </a>
+
+      <div className="sed">
+        {/* The rail: what is done, what is left, and the card being built. */}
+        <aside className="sed-rail">
+          <ol className="sed-steps">
+            {STUDY_PARTS.map((p) => (
+              <li key={p.id} className="sed-step" data-on={here === p.id ? "1" : undefined} data-done={done(p) ? "1" : undefined}>
+                <a
+                  href={`#part-${p.id}`}
+                  onClick={(ev) => {
+                    ev.preventDefault();
+                    document.getElementById(`part-${p.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                >
+                  <span className="sed-tick" aria-hidden="true">
+                    <svg viewBox="0 0 16 16" fill="none">
+                      <path d="M3.5 8.5l3 3 6-7" pathLength="1" />
+                    </svg>
+                  </span>
+                  <span className="sed-step-t">{p.n}</span>
+                  <span className="sed-step-h">{p.hint}</span>
+                </a>
+              </li>
+            ))}
+          </ol>
+          <p className="sed-left">
+            {left === 0 ? "Everything needed is filled in." : `${left} ${left === 1 ? "section" : "sections"} still to fill in.`}
+          </p>
+
+          {/* What a participant will see. Built from the answers as they are typed,
+              which answers the question a form cannot: what does this look like? */}
+          <div className="sed-peek">
+            <h2>How it will look</h2>
+            <div className="sed-peek-in" aria-hidden="true">
+              <StudyCard
+                study={{
+                  ...live,
+                  id: existing?.id || "preview",
+                  researcherName: me.name,
+                  institution: me.institution,
+                  title: live.title || "Your study title",
+                  description: live.description || "What a participant actually does, in a sentence or two.",
+                  participantsWanted: Number(live.participantsWanted) || 0,
+                  rewardEach: Number(live.rewardEach) || 0,
+                }}
+              />
+            </div>
           </div>
+        </aside>
 
-          {/* The same thing again, in fields. The sentence above carries what no list
-              can; this is the part that can be counted and enforced, so it decides
-              who may apply — and what the forecast is worked out against. */}
-          <fieldset className="elig">
-            <legend>Screening</legend>
-            <p className="hint">
-              Everything here is optional, and anything you leave empty is not screened on. What you
-              do set is enforced: someone who doesn't match can't apply, and is told which criterion
-              they missed. Someone who hasn't filled that in on their profile can't apply either, so
-              the more you screen on, the smaller the pool.
-            </p>
-            <div className="row2">
-              <Field label="Youngest age">
-                <input name="ageMin" type="number" min="16" max="120" defaultValue={e.ageMin ?? ""} placeholder="Any" />
-              </Field>
-              <Field label="Oldest age">
-                <input name="ageMax" type="number" min="16" max="120" defaultValue={e.ageMax ?? ""} placeholder="Any" />
-              </Field>
-            </div>
-            <div className="stack">
-              <MultiPick
-                label="Countries"
-                name="countries"
-                options={COUNTRY_NAMES}
-                search
-                placeholder="Type to search, or leave empty for anywhere"
-                defaultValue={e.countries}
-                hint={<div className="counter" style={{ textAlign: "left" }}>Leave empty to take part from anywhere.</div>}
-              />
-              <MultiPick
-                label="Languages"
-                name="languages"
-                options={LANGUAGES}
-                search
-                placeholder="Type to search, e.g. English"
-                defaultValue={e.languages}
-                hint={<div className="counter" style={{ textAlign: "left" }}>Any one of these is enough.</div>}
-              />
-              <MultiPick label="Employment" name="employment" options={EMPLOYMENT} defaultValue={e.employment} />
-              <MultiPick label="Highest qualification" name="education" options={EDUCATION} defaultValue={e.education} />
-              <MultiPick
-                label="Sex"
-                name="sex"
-                options={SEX.filter((o) => o !== "Prefer not to say")}
-                defaultValue={e.sex}
-                hint={
-                  <div className="counter" style={{ textAlign: "left" }}>
-                    Only set this if the study genuinely needs a balanced or single-sex sample. People who
-                    chose not to say can't be matched on it, so setting it leaves them out.
-                  </div>
+        <div className="sed-main">
+          <h1>{existing ? "Edit study" : "Post a new study"}</h1>
+          <p className="soft lead">
+            Posted as {[me.name, me.institution].filter(Boolean).join(", ")}. Fields marked * are required.
+          </p>
+
+          <Form
+            onSubmit={async (d) => {
+              // The screening fields are flat in the form, as form fields have to be.
+              // They travel as one object, which is how the study holds them.
+              const { ageMin, ageMax, countries, languages, employment, education, sex, ...rest } = d;
+              const saved = await backend.saveStudy(
+                { ...rest, eligibility: { ageMin, ageMax, countries, languages, employment, education, sex } },
+                existing?.id
+              );
+              toast(existing ? "Study saved." : "Study published.");
+              navigate(`#/studies/${encodeURIComponent(saved?.id || existing?.id || "")}`);
+            }}
+          >
+            <div ref={form} onInput={read} onChange={read}>
+              <Part id="about" n="The study" lede="What it is, and where it sits in the directory.">
+                <Field label="Study title" required>
+                  <input name="title" required maxLength="160" defaultValue={s.title || ""} autoFocus />
+                </Field>
+                <div className="row2">
+                  <ChoiceField label="Field" name="field" options={FIELDS} required defaultValue={s.field} />
+                  <CountryField required defaultValue={s.country} />
+                </div>
+                <CoverSearch
+                  defaultValue={s.cover || ""}
+                  field={s.field || ""}
+                  hint={<div className="counter" style={{ textAlign: "left" }}>Optional. This is the first thing a participant sees in the list.</div>}
+                />
+                <GroupSearch
+                  groups={mine}
+                  defaultValue={s.groupId || ""}
+                  hint={<div className="counter" style={{ textAlign: "left" }}>Optional. Leave it empty if the study isn't run by one of your groups.</div>}
+                />
+              </Part>
+
+              <Part id="involved" n="What's involved" lede="What a participant actually does, and how long it takes.">
+                <Field label="What's involved" required>
+                  <textarea name="description" rows="4" required maxLength="2000" defaultValue={s.description || ""} />
+                </Field>
+                <div className="row2">
+                  <Field label="Format">
+                    <select name="format" defaultValue={s.format || "Online"}>
+                      {FORMATS.map((f) => (
+                        <option key={f}>{f}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Time needed">
+                    <input name="duration" maxLength="120" defaultValue={s.duration || ""} placeholder="e.g. 30 min survey" />
+                  </Field>
+                </div>
+                <Field label="Who can take part" required>
+                  <input name="criteria" required maxLength="400" defaultValue={s.criteria || ""} placeholder="e.g. 18+, living in the UK" />
+                </Field>
+              </Part>
+
+              <Part
+                id="places"
+                n="Places and reward"
+                lede={
+                  locked
+                    ? "The reward is fixed once a study is posted, because people applied on the strength of it. You can open more places whenever you like — nothing is charged for a place until somebody takes it."
+                    : "You're charged as people take part, not up front. Say how many you want and what each is paid."
                 }
-              />
+              >
+                <div className="row2">
+                  <Field label="Places" required>
+                    <input
+                      name="participantsWanted"
+                      type="number"
+                      required
+                      min="1"
+                      max="10000"
+                      step="1"
+                      inputMode="numeric"
+                      defaultValue={s.participantsWanted ?? ""}
+                      placeholder="e.g. 20"
+                    />
+                  </Field>
+                  <Field label="Reward for each participant (£)" required>
+                    <input
+                      name="rewardEach"
+                      type="number"
+                      required
+                      min="0.01"
+                      max="100000"
+                      step="0.01"
+                      inputMode="decimal"
+                      defaultValue={s.rewardEach ?? ""}
+                      placeholder="e.g. 20"
+                      // readOnly rather than disabled: a disabled field is left out of
+                      // the form entirely, and the reward would go missing from the save.
+                      readOnly={locked}
+                      aria-describedby={locked ? "reward-fixed" : undefined}
+                    />
+                  </Field>
+                </div>
+                {locked && (
+                  <p className="small soft" id="reward-fixed" style={{ margin: "-4px 0 0" }}>
+                    The reward can't change — people applied on the strength of it.
+                  </p>
+                )}
+                <CostPreview participantsWanted={live.participantsWanted} rewardEach={locked ? s.rewardEach : live.rewardEach} />
+              </Part>
+
+              <Part
+                id="who"
+                n="Who can take part"
+                lede="Optional, and anything left empty is not screened on. What you do set is enforced: someone who doesn't match can't apply, and is told which criterion they missed. Someone who hasn't filled that in on their profile can't apply either, so the more you screen on, the smaller the pool."
+              >
+                <div className="row2">
+                  <Field label="Youngest age">
+                    <input name="ageMin" type="number" min="16" max="120" defaultValue={e.ageMin ?? ""} placeholder="Any" />
+                  </Field>
+                  <Field label="Oldest age">
+                    <input name="ageMax" type="number" min="16" max="120" defaultValue={e.ageMax ?? ""} placeholder="Any" />
+                  </Field>
+                </div>
+                <MultiPick
+                  label="Countries"
+                  name="countries"
+                  options={COUNTRY_NAMES}
+                  search
+                  placeholder="Type to search, or leave empty for anywhere"
+                  defaultValue={e.countries}
+                  hint={<div className="counter" style={{ textAlign: "left" }}>Leave empty to take part from anywhere.</div>}
+                />
+                <MultiPick
+                  label="Languages"
+                  name="languages"
+                  options={LANGUAGES}
+                  search
+                  placeholder="Type to search, e.g. English"
+                  defaultValue={e.languages}
+                  hint={<div className="counter" style={{ textAlign: "left" }}>Any one of these is enough.</div>}
+                />
+                <div className="row2">
+                  <MultiPick label="Employment" name="employment" options={EMPLOYMENT} defaultValue={e.employment} />
+                  <MultiPick label="Highest qualification" name="education" options={EDUCATION} defaultValue={e.education} />
+                </div>
+                <MultiPick
+                  label="Sex"
+                  name="sex"
+                  options={SEX.filter((o) => o !== "Prefer not to say")}
+                  defaultValue={e.sex}
+                  hint={
+                    <div className="counter" style={{ textAlign: "left" }}>
+                      Only set this if the study genuinely needs a balanced or single-sex sample. People who
+                      chose not to say can't be matched on it, so setting it leaves them out.
+                    </div>
+                  }
+                />
+                <ReachPreview participantsWanted={live.participantsWanted} />
+              </Part>
+
+              <Part
+                id="when"
+                n="Timeline"
+                lede="Six dates, in order. Participants plan around them, so the last two are fixed once the study is posted."
+                aside={
+                  !locked && (
+                    <button type="button" className="btn sed-suggest" onClick={suggest}>
+                      Work the rest out for me
+                    </button>
+                  )
+                }
+              >
+                <Field label="Applications close on" required>
+                  <input name="closesAt" type="date" required min={today()} max={maxDate} defaultValue={s.closesAt || ""} />
+                </Field>
+                <ol className="sed-when">
+                  <TimeStep n="1" t="Eligibility" blurb="You check who fits and confirm them.">
+                    <DatePair a="eligibilityStart" b="eligibilityEnd" s={s} maxDate={maxDate} />
+                  </TimeStep>
+                  <TimeStep n="2" t="Experiment" blurb="They take part. From the day somebody starts, their reward is held and cannot be taken back.">
+                    <DatePair a="experimentStart" b="experimentEnd" s={s} maxDate={maxDate} />
+                  </TimeStep>
+                  <TimeStep n="3" t="Validation" blurb="You check the submissions, then mark each one complete." fixed={locked}>
+                    {locked ? (
+                      <LockedDate label="Validation complete by" name="validationEnd" value={s.validationEnd} />
+                    ) : (
+                      <Field label="Validation complete by" required>
+                        <input name="validationEnd" type="date" required min={today()} max={maxDate} defaultValue={s.validationEnd || ""} />
+                      </Field>
+                    )}
+                  </TimeStep>
+                  <TimeStep n="4" t="Done" blurb="The study closes and the rewards are paid." fixed={locked}>
+                    {locked ? (
+                      <LockedDate label="Study ends on" name="endDate" value={s.endDate} />
+                    ) : (
+                      <Field label="Study ends on" required>
+                        <input name="endDate" type="date" required min={today()} max={maxDate} defaultValue={s.endDate || ""} />
+                      </Field>
+                    )}
+                  </TimeStep>
+                </ol>
+              </Part>
             </div>
-          </fieldset>
-          <div className="actions">
-            <SubmitButton className="btn btn-solid">{existing ? "Save changes" : "Publish study"}</SubmitButton>
-            <a className="btn" href={back}>
-              Cancel
-            </a>
-            {existing && (
-              <button type="button" className="btn btn-danger" style={{ marginLeft: "auto" }} onClick={() => onDelete(existing)}>
-                Remove study
-              </button>
-            )}
-          </div>
-        </Form>
+
+            <div className="actions sed-actions">
+              <SubmitButton className="btn btn-solid">{existing ? "Save changes" : "Publish study"}</SubmitButton>
+              <a className="btn" href={back}>
+                Cancel
+              </a>
+              {existing && (
+                <button type="button" className="btn btn-danger" style={{ marginLeft: "auto" }} onClick={() => onDelete(existing)}>
+                  Remove study
+                </button>
+              )}
+            </div>
+          </Form>
+        </div>
       </div>
     </div>
   );
 }
+
+/** One named section of the form, which the rail points at. */
+function Part({ id, n, lede, aside, children }) {
+  return (
+    <section className="sed-part" id={`part-${id}`}>
+      <div className="sed-head">
+        <h2>{n}</h2>
+        {aside}
+      </div>
+      {lede && <p className="sed-lede">{lede}</p>}
+      <div className="stack">{children}</div>
+    </section>
+  );
+}
+
+/** One phase of the timeline, numbered so the order is the point. */
+function TimeStep({ n, t, blurb, fixed, children }) {
+  return (
+    <li className="sed-when-step" data-fixed={fixed ? "1" : undefined}>
+      <span className="sed-when-n" aria-hidden="true">
+        {n}
+      </span>
+      <div className="sed-when-body">
+        <h3>{t}</h3>
+        <p>{blurb}</p>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+const DatePair = ({ a, b, s, maxDate }) => (
+  <div className="row2">
+    <Field label="Starts" required>
+      <input name={a} type="date" required min={today()} max={maxDate} defaultValue={s[a] || ""} />
+    </Field>
+    <Field label="Ends" required>
+      <input name={b} type="date" required min={today()} max={maxDate} defaultValue={s[b] || ""} />
+    </Field>
+  </div>
+);
 
 
 /* ================= manage one study ================= */

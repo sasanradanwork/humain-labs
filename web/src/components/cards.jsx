@@ -1,5 +1,6 @@
 // Cards and the search/filter toolbar shared by the three directory pages.
 import { Avatar, Cover, DeadlinePill, Flag, Icon, TrendChips, VerificationLevel, VerifiedBadge, UnverifiedBadge } from "./ui.jsx";
+import { gbp } from "../lib/money.js";
 import { AUTH, S, applied, byId, groupsOf, memberResearchers, role, studyGroupName, studyVerified } from "../lib/store.js";
 import { fmtDate, plural, trendFor, uniq } from "../lib/util.js";
 import { navigate } from "../lib/ui.jsx";
@@ -157,10 +158,12 @@ export function StudyCard({ study: s, onApply }) {
               <dd>{s.duration}</dd>
             </>
           )}
-          {s.compensation && (
+          {/* What they are paid, from the figure the study is actually charged — not a
+              sentence somebody typed that could say something else. */}
+          {s.rewardEach > 0 && (
             <>
               <dt>Reward</dt>
-              <dd>{s.compensation}</dd>
+              <dd>{gbp(s.rewardEach)}</dd>
             </>
           )}
         </dl>

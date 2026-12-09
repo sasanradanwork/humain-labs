@@ -13,7 +13,7 @@ import { countryInfo, fmtDate, isOpen, matches, plural, today, uniq } from "../l
 import { HlgBadge } from "../components/hlg.jsx";
 import { Field, Form, SubmitButton, navigate, reducedMotion, replaceRoute, useRoute, useUI } from "../lib/ui.jsx";
 import { SITE } from "../lib/site.js";
-import { FEE_PERCENT } from "../lib/money.js";
+import { FEE_PERCENT, gbp } from "../lib/money.js";
 import { coverSrc } from "../lib/covers.js";
 import founderPhoto from "../data/founder.jpg";
 import crossrefLogo from "../data/partners/crossref.webp";
@@ -461,10 +461,12 @@ function Spotlight({ entry: { s, t }, rank, onApply }) {
               <dd>{s.duration}</dd>
             </>
           )}
-          {s.compensation && (
+          {/* What they are paid, from the figure the study is actually charged — not a
+              sentence somebody typed that could say something else. */}
+          {s.rewardEach > 0 && (
             <>
               <dt>Reward</dt>
-              <dd>{s.compensation}</dd>
+              <dd>{gbp(s.rewardEach)}</dd>
             </>
           )}
         </dl>

@@ -469,7 +469,7 @@ function setReview(doc, review) {
   if (review) doc.review = review; else delete doc.review;
   return doc;
 }
-const studyText = (s) => ({ "Study title": s.title, "What's involved": s.description, "Who can take part": s.criteria, Reward: s.compensation });
+const studyText = (s) => ({ "Study title": s.title, "What's involved": s.description, "Who can take part": s.criteria });
 const ID_REQUIRED = "Verify your identity first. You can do this from your details page or your researcher area, and it only takes a few minutes.";
 
 /**
@@ -948,7 +948,6 @@ async function normalizeStudy(repo, me, b) {
     country: V.choice(b.country, "Country", COUNTRY_NAMES) || me.country,
     format: V.oneOf(b.format, "Format", V.FORMATS, "Online"),
     duration: V.str(b.duration, "Time needed", { max: 120 }),
-    compensation: V.str(b.compensation, "Reward", { max: 120 }),
     description: V.str(b.description, "What's involved", { required: true, max: 2000 }),
     criteria: V.str(b.criteria, "Who can take part", { required: true, max: 400 }),
     // The same thing again in fields, so it can be counted and acted on. The prose

@@ -2406,6 +2406,96 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .elig .hint{margin:7px 0 16px;max-width:66ch}
 .elig .row2{margin-bottom:14px}
 
+/* ---- the study editor -------------------------------------------------
+   Twenty-five questions is a wall as one column, so the questions sit on the right
+   in named sections and the left carries a rail of what is done, with the card a
+   participant will see built underneath it as the answers come in. Nothing is hidden
+   behind a step: changing one field on a posted study should never mean walking
+   through a wizard. */
+.editor > .back{display:inline-block;margin-top:10px}
+.sed{display:grid;grid-template-columns:minmax(0,290px) minmax(0,1fr);
+  gap:34px 44px;align-items:start;margin-top:14px}
+.sed-rail{position:sticky;top:96px;align-self:start}
+.sed-main{min-width:0}
+.sed-main h1{margin:0}
+.sed-main .lead{margin:6px 0 0}
+
+/* Which sections are done, and which is being worked on. */
+.sed-steps{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.sed-step a{display:grid;grid-template-columns:auto 1fr;column-gap:11px;align-items:center;
+  padding:9px 12px;border-radius:11px;text-decoration:none;color:var(--ink);
+  transition:background .18s ease}
+.sed-step a:hover{background:var(--wash)}
+.sed-step[data-on] a{background:var(--blue-tint)}
+.sed-step-t{font-size:.92rem;font-weight:600}
+.sed-step-h{grid-column:2;font-size:.78rem;color:var(--ink-soft);margin-top:1px}
+.sed-step[data-on] .sed-step-t{color:var(--blue)}
+/* The tick draws itself in when a section is finished, rather than appearing. */
+.sed-tick{grid-row:span 2;display:grid;place-items:center;width:21px;height:21px;
+  border-radius:50%;border:1.5px solid var(--line);
+  transition:border-color .25s ease,background .25s ease}
+.sed-tick svg{width:12px;height:12px;stroke:var(--on-blue);stroke-width:2.2;
+  stroke-linecap:round;stroke-linejoin:round;
+  stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset .35s ease}
+.sed-step[data-done] .sed-tick{background:var(--green);border-color:var(--green)}
+.sed-step[data-done] .sed-tick svg{stroke-dashoffset:0}
+.sed-left{margin:12px 2px 0;font-size:.82rem;color:var(--ink-soft)}
+
+/* The card being built. It is a picture of the answers, not a control. */
+.sed-peek{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}
+.sed-peek h2{margin:0 0 10px;font-size:.8rem;font-weight:650;color:var(--ink-soft)}
+.sed-peek-in{pointer-events:none;transform:scale(.88);transform-origin:top left;
+  width:113.6%}
+.sed-peek-in .card{margin:0}
+
+/* ---- the sections ---- */
+.sed-part{padding:26px 0 4px;scroll-margin-top:92px}
+.sed-part + .sed-part{border-top:1px solid var(--line)}
+/* A field that cannot change still has to be submitted, so it is read-only rather
+   than disabled, and has to look the part. */
+.sed-main input[readonly]{background:var(--field);color:var(--ink-soft);cursor:default}
+.sed-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.sed-part h2{margin:0;font-size:1.12rem;letter-spacing:-.02em}
+.sed-lede{margin:7px 0 0;font-size:.87rem;line-height:1.55;color:var(--ink-soft);max-width:68ch}
+.sed-part .stack{margin-top:16px}
+.sed-suggest{flex:none;font-size:.84rem;padding:.42rem .8rem}
+.sed-actions{margin-top:30px;padding-top:22px;border-top:1px solid var(--line)}
+
+/* ---- the timeline, as a sequence rather than six boxes ---- */
+.sed-when{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:4px}
+.sed-when-step{position:relative;display:grid;grid-template-columns:auto 1fr;
+  column-gap:16px;padding:16px 0 18px}
+/* The line that joins one phase to the next, which is what makes it a sequence. */
+.sed-when-step::before{content:"";position:absolute;left:14px;top:40px;bottom:-4px;
+  width:1px;background:var(--line)}
+.sed-when-step:last-child::before{display:none}
+.sed-when-n{display:grid;place-items:center;width:29px;height:29px;border-radius:50%;
+  font-size:.8rem;font-weight:700;color:var(--blue);
+  background:var(--blue-tint);border:1px solid color-mix(in oklab, var(--blue) 40%, transparent)}
+.sed-when-step[data-fixed] .sed-when-n{color:var(--ink-soft);background:var(--field);border-color:var(--line)}
+.sed-when-body{min-width:0}
+.sed-when-body h3{margin:4px 0 0;font-size:.95rem}
+.sed-when-body p{margin:3px 0 12px;font-size:.84rem;line-height:1.5;color:var(--ink-soft);max-width:62ch}
+
+@media (max-width:1040px){
+  .sed{grid-template-columns:1fr;gap:20px}
+  /* On a narrow screen the rail becomes a row across the top, and the preview goes:
+     it would push every question below the fold. */
+  .sed-rail{position:static}
+  .sed-steps{grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;overflow-x:auto}
+  .sed-step a{grid-template-columns:auto 1fr;padding:8px 10px}
+  .sed-step-h{display:none}
+  .sed-peek{display:none}
+}
+@media (max-width:620px){
+  .sed-steps{grid-auto-flow:row}
+  .sed-when-step{grid-template-columns:1fr;row-gap:8px}
+  .sed-when-step::before{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .sed-step a,.sed-tick,.sed-tick svg{transition:none}
+}
+
 /* A field holding several answers. Chosen ones are solid and removable; the rest are
    there to be picked. */
 .mpick{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
