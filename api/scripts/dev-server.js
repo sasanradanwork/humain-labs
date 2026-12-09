@@ -13,6 +13,8 @@ const { memoryRepo } = require("../src/lib/repo");
 const { freshen } = require("../src/lib/freshen");
 const H = require("../src/lib/handlers");
 const { HttpError } = require("../src/lib/validate");
+const { payouts } = require("../src/lib/payouts");
+const devPay = payouts({ key: process.env.STRIPE_SECRET_KEY });
 const { deadSession, getPrincipal } = require("../src/lib/auth");
 const { sessionCookie, sessionIsLive } = require("../src/lib/accounts");
 
@@ -83,6 +85,9 @@ const routes = [
   ["POST", /^contact$/, H.contactSend],
   ["POST", /^studies\/forecast$/, H.studyForecast],
   ["GET", /^studies\/([^/]+)\/money$/, H.studyMoneyView, ["id"]],
+  ["GET", /^payouts$/, H.payoutState],
+  ["POST", /^payouts\/setup$/, H.payoutSetup],
+  ["POST", /^payouts\/sweep$/, H.payoutSweep],
   ["POST", /^groups$/, H.createGroup], ["PUT", /^groups\/([^/]+)$/, H.updateGroup], ["DELETE", /^groups\/([^/]+)$/, H.deleteGroup],
   ["POST", /^studies$/, H.createStudy], ["PUT", /^studies\/([^/]+)$/, H.updateStudy], ["DELETE", /^studies\/([^/]+)$/, H.deleteStudy],
   ["GET", /^studies\/([^/]+)\/applications$/, H.studyApplicants],
@@ -117,7 +122,7 @@ http.createServer(async (req, res) => {
       let body = null;
       if (m === "POST" || m === "PUT") { let raw = ""; for await (const ch of req) raw += ch; try { body = JSON.parse(raw || "null"); } catch { return send(res, 400, { error: "The request body must be JSON." }); } }
       try { let who = principal(req); let spent = deadSession({ cookie: req.headers.cookie || "" }, who); if (who && !(await sessionIsLive(repo, who))) { who = null; spent = true; }
-        const r = await fn({ repo, principal: who, params: { id: hit[1] && decodeURIComponent(hit[1]) }, query: url.searchParams.get("q"), body, ...(devCrossref ? { crossref: devCrossref } : {}), ...(devRor ? { http: devRor } : {}) }); return send(res, r.status, r.json, "application/json", r.cookie || (spent ? sessionCookie("") : null)); }
+        const r = await fn({ repo, principal: who, params: { id: hit[1] && decodeURIComponent(hit[1]) }, query: url.searchParams.get("q"), body, ...(devCrossref ? { crossref: devCrossref } : {}), ...(devRor ? { http: devRor } : {}), pay: devPay }); return send(res, r.status, r.json, "application/json", r.cookie || (spent ? sessionCookie("") : null)); }
       catch (e) { if (e instanceof HttpError) return send(res, e.status, { error: e.message }); console.error(e); return send(res, 500, { error: "Server error" }); }
     }
     return send(res, 404, { error: "Not found" });

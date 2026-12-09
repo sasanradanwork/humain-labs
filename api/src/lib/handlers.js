@@ -3,7 +3,7 @@ const { screenFields } = require("./moderation");
 const { startStripeCheck } = require("./idcheck");
 const crypto = require("node:crypto");
 const V = require("./validate");
-const { PLATFORM_FEE_RATE, feeBreakdown, entry, studyMoney, gbp, pence } = require("./money");
+const { PLATFORM_FEE_RATE, feeBreakdown, entry, studyMoney, gbp, pence, pounds } = require("./money");
 const { forecast } = require("./forecast");
 const EL = require("./eligibility");
 const { trendFor } = require("./trending");
@@ -1625,7 +1625,7 @@ async function ownApplication(repo, principal, id) {
   return a;
 }
 // Approve: move the participant to the next stage.
-async function advanceApplication({ repo, principal, params, now = Date.now() }) {
+async function advanceApplication({ repo, principal, params, pay, now = Date.now() }) {
   const a = await ownApplication(repo, principal, params.id);
   if (a.status === "withdrawn") throw new HttpError(409, "This participant has been withdrawn, so they can't move on.");
   const stage = Number.isInteger(a.stage) ? a.stage : 0;
@@ -1667,7 +1667,14 @@ async function advanceApplication({ repo, principal, params, now = Date.now() })
 
   const doc = { ...a, stage: next, stageDates: { ...(a.stageDates || {}), [next]: today(now) } };
   await repo.upsert("applications", doc);
-  return ok({ id: a.id, stage: next, stageDates: doc.stageDates });
+
+  // Earned, so send it. If their bank details are not set up yet this does nothing
+  // and the money stays owed to them — it is theirs either way, and the researcher's
+  // action must not fail over somebody else's paperwork.
+  let payment = null;
+  if (next === STAGE_DONE) payment = await payEarned(repo, pay, doc, now);
+
+  return ok({ id: a.id, stage: next, stageDates: doc.stageDates, ...(payment ? { payment } : {}) });
 }
 
 /** One line in the book. Entries are only ever added, never changed or removed. */
@@ -1877,6 +1884,147 @@ async function identityEvent({ repo, event }) {
   }
 }
 
+/* ================= paying participants =================
+ * A participant is paid through a connected account of their own. Stripe collects
+ * their bank details and verifies them; none of it passes through here.
+ *
+ * Nothing in this section decides what anybody is owed — the ledger did that when
+ * the study was completed. These handlers only move what is already earned.
+ */
+
+const PAYOUTS_OFF = "We can't set up payouts at the moment. Try again shortly, or get in touch.";
+
+async function mustBeParticipant(repo, principal) {
+  const me = await myParticipant(repo, principal);
+  if (!me) throw new HttpError(403, "Set up your participant details before arranging payouts.");
+  return me;
+}
+
+/** What one person has earned and not yet been sent, in pence. */
+async function owedTo(repo, userId) {
+  const mine = await repo.where("applications", "userId", userId);
+  let owed = 0;
+  for (const a of mine) {
+    const book = await repo.where("ledger", "studyId", a.studyId);
+    for (const e of book) {
+      if (e.applicationId !== a.id) continue;
+      if (e.kind === "released") owed += e.reward;
+      else if (e.kind === "paid") owed -= e.reward;
+    }
+  }
+  return owed;
+}
+
+/** Where a participant's payout account has got to, and what they are owed. */
+async function payoutState({ repo, principal, pay }) {
+  const me = await mustBeParticipant(repo, principal);
+  // The ledger is kept by study, so what one person is owed is gathered from their
+  // own applications rather than queried across every study on the site.
+  const owed = await owedTo(repo, principal.userId);
+
+  let account = { ready: false, submitted: false, needs: [] };
+  if (me.stripeAccountId && pay) {
+    try {
+      account = await pay.accountState({ accountId: me.stripeAccountId });
+    } catch {
+      // Stripe being unreachable is not the same as having no account, and it must
+      // not read as "you never set this up".
+      account = { ready: !!me.payoutsReady, submitted: true, needs: [], unknown: true };
+    }
+  }
+  return ok({
+    hasAccount: !!me.stripeAccountId,
+    ready: !!account.ready,
+    submitted: !!account.submitted,
+    needs: account.needs || [],
+    owed: pounds(owed),
+    available: !!pay,
+  });
+}
+
+/**
+ * Start, or pick up, setting up payouts. Safe to call again: a participant who
+ * half-finished gets a fresh link onto the same account rather than a second one.
+ */
+async function payoutSetup({ repo, principal, body, pay }) {
+  const me = await mustBeParticipant(repo, principal);
+  if (!pay) throw new HttpError(503, PAYOUTS_OFF);
+  const back = String((body && body.returnUrl) || "").slice(0, 500);
+  if (!/^https?:\/\//.test(back)) throw bad("Where to return to is missing.");
+
+  let id = me.stripeAccountId;
+  if (!id) {
+    const made = await pay.createRecipient({ email: me.email, country: me.country, userId: principal.userId });
+    id = made.id;
+    // Written down before they are sent anywhere: if the tab dies on the way, they
+    // come back to the same account instead of starting a second one.
+    await repo.upsert("participants", { ...me, stripeAccountId: id, payoutsReady: false });
+  }
+  const link = await pay.onboardingLink({ accountId: id, refreshUrl: back, returnUrl: back });
+  return ok({ url: link.url, stub: !!link.stub });
+}
+
+/**
+ * Pay what a participant has earned on one application, if their account is ready.
+ *
+ * Called the moment a study is marked complete, and again by the sweep for anyone
+ * who had not set up payouts at the time. Earning and being paid are separate events
+ * on purpose: the reward is theirs either way, and waiting on their bank details
+ * cannot quietly turn into not being paid.
+ *
+ * Returns what happened rather than throwing, because this runs inside the
+ * researcher's own request and their action must not fail over somebody else's
+ * missing bank details.
+ */
+async function payEarned(repo, pay, application, now = Date.now()) {
+  if (!pay) return { paid: false, why: "no-payouts" };
+  const book = await repo.where("ledger", "studyId", application.studyId);
+  const mine = book.filter((e) => e.applicationId === application.id);
+  const owed = mine.reduce((n, e) => n + (e.kind === "released" ? e.reward : e.kind === "paid" ? -e.reward : 0), 0);
+  if (owed <= 0) return { paid: false, why: "nothing-owed" };
+
+  const who = await repo.get("participants", participantId(application.userId));
+  if (!who || !who.stripeAccountId) return { paid: false, why: "no-account" };
+  try {
+    const state = await pay.accountState({ accountId: who.stripeAccountId });
+    if (!state.ready) return { paid: false, why: "not-ready" };
+    // The reference is the application, so a retry after a dropped reply settles
+    // onto the same transfer rather than paying twice.
+    const sent = await pay.sendReward({
+      accountId: who.stripeAccountId,
+      pence: owed,
+      ref: application.id,
+      note: "HumAIn Labs study reward",
+    });
+    await addEntry(repo, {
+      kind: "paid", studyId: application.studyId, applicationId: application.id,
+      reward: owed, at: new Date(now).toISOString(),
+      note: sent.stub ? "Sent (local stand-in, no real money moved)." : "Reward sent to the participant.",
+    });
+    return { paid: true, pence: owed };
+  } catch (err) {
+    // Stripe refusing is not the researcher's problem and must not undo the stage.
+    return { paid: false, why: "stripe-error", error: err.message };
+  }
+}
+
+/** Anything earned but not yet sent, swept up now that an account may be ready. */
+async function payoutSweep({ repo, principal, pay, now = Date.now() }) {
+  const me = await mustBeParticipant(repo, principal);
+  if (!pay) throw new HttpError(503, PAYOUTS_OFF);
+  const mine = await repo.where("applications", "userId", principal.userId);
+  let sent = 0;
+  let pence = 0;
+  for (const a of mine) {
+    const out = await payEarned(repo, pay, a, now);
+    if (out.paid) {
+      sent++;
+      pence += out.pence;
+    }
+  }
+  return ok({ sent, paid: pounds(pence), account: me.stripeAccountId ? "ready" : "none" });
+}
+
 /* ================= contact ================= */
 /**
  * The form on the help page. It only ever sends to our own two addresses — the
@@ -1946,6 +2094,7 @@ async function contactSend({ body, mailer, now = Date.now() }) {
 
 module.exports = {
   contactSend, studyForecast, studyMoneyView,
+  payoutState, payoutSetup, payoutSweep, payEarned,
   idStart, identityEvent,
   publicData, network, me, verifyStart, verifyConfirm, fetchScholar, rorSearch, putProfile, createGroup, updateGroup, deleteGroup,
   createStudy, updateStudy, deleteStudy, studyApplicants, apply, myApplications, canEditGroup,

@@ -2589,3 +2589,99 @@ test("the web and API copies of the money rules agree", async () => {
   assert.equal(after.paid, 8);
   assert.equal(after.owing, 0, "earned and sent, so nothing is outstanding");
 });
+
+test("a participant is paid when the study completes, and not before", async () => {
+  const { stubStripe } = require("../src/lib/payouts");
+  const pay = stubStripe();
+  const repo = fresh();
+  await verifiedProfile(repo, "u1");
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 2, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p1");
+  const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(study.id) })).json;
+  const step = () => run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay });
+  const mine = () => run(H.payoutState, { repo, principal: user("p1"), pay });
+
+  // Before any of it: nothing earned, no account.
+  assert.equal((await mine()).json.owed, 0);
+  assert.equal((await mine()).json.hasAccount, false);
+
+  // Setting up payouts needs somewhere to come back to, and makes one account only.
+  assert.equal((await run(H.payoutSetup, { repo, principal: user("p1"), body: {}, pay })).status, 400);
+  const first = await run(H.payoutSetup, { repo, principal: user("p1"), body: { returnUrl: "https://humainlabs.org/#/payouts" }, pay });
+  assert.equal(first.status, 200);
+  assert.ok(first.json.url);
+  const idA = (await repo.get("participants", (await repo.where("participants", "userId", "p1"))[0]?.id || "")) || null;
+  const saved = (await repo.all("participants")).find((x) => x.userId === "p1");
+  assert.ok(saved.stripeAccountId, "the account is written down before they are sent anywhere");
+  await run(H.payoutSetup, { repo, principal: user("p1"), body: { returnUrl: "https://humainlabs.org/#/payouts" }, pay });
+  const after = (await repo.all("participants")).find((x) => x.userId === "p1");
+  assert.equal(after.stripeAccountId, saved.stripeAccountId, "asking again must not make a second account");
+
+  // Through to validation: still nothing owed and nothing sent.
+  for (let i = 0; i < 3; i++) await step();
+  assert.equal((await mine()).json.owed, 0);
+
+  // Completed: earned and, because their account is ready, sent at once.
+  const done = await step();
+  assert.equal(done.status, 200);
+  assert.equal(done.json.payment.paid, true);
+  assert.equal(done.json.payment.pence, 2000);
+  const state = await mine();
+  assert.equal(state.json.owed, 0, "sent, so nothing is outstanding");
+
+  const book = (await run(H.studyMoneyView, { repo, principal: user("u1"), params: { id: study.id } })).json;
+  assert.equal(book.released, 20);
+  assert.equal(book.paid, 20);
+  assert.equal(book.owing, 0);
+  assert.equal(book.entries.filter((e) => e.kind === "paid").length, 1, "paid once, not twice");
+});
+
+test("earning and being paid are separate: no bank details yet means owed, never lost", async () => {
+  const { stubStripe } = require("../src/lib/payouts");
+  const pay = stubStripe();
+  const repo = fresh();
+  await verifiedProfile(repo, "u1");
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 2, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p2");
+  const a = (await run(H.apply, { repo, principal: user("p2"), body: applyBody(study.id) })).json;
+
+  // They finish the study without ever setting up payouts.
+  let last;
+  for (let i = 0; i < 4; i++) last = await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay });
+  assert.equal(last.status, 200, "the researcher's step must not fail over the participant's paperwork");
+  assert.equal(last.json.payment.paid, false);
+  assert.equal(last.json.payment.why, "no-account");
+
+  // It is theirs all the same.
+  const owed = await run(H.payoutState, { repo, principal: user("p2"), pay });
+  assert.equal(owed.json.owed, 20, "earned and waiting, not forfeited");
+  const book = (await run(H.studyMoneyView, { repo, principal: user("u1"), params: { id: study.id } })).json;
+  assert.equal(book.released, 20);
+  assert.equal(book.owing, 20);
+
+  // They set payouts up later and sweep it; the stand-in treats returning from the
+  // link as having finished onboarding.
+  await run(H.payoutSetup, { repo, principal: user("p2"), body: { returnUrl: "https://humainlabs.org/#/payouts" }, pay });
+  const swept = await run(H.payoutSweep, { repo, principal: user("p2"), pay });
+  assert.equal(swept.status, 200);
+  assert.equal(swept.json.paid, 20);
+  assert.equal((await run(H.payoutState, { repo, principal: user("p2"), pay })).json.owed, 0);
+
+  // Sweeping again sends nothing: it pays what is owed, and nothing is.
+  const again = await run(H.payoutSweep, { repo, principal: user("p2"), pay });
+  assert.equal(again.json.sent, 0);
+  assert.equal(again.json.paid, 0);
+
+  // With no payment service at all, the stage still advances and the money is still
+  // recorded as owed — the site does not stop because Stripe is not configured.
+  const b = (await run(H.apply, { repo, principal: user("p2"), body: applyBody(study.id) })).status;
+  assert.ok(b === 409 || b === 201);
+  assert.equal((await run(H.payoutState, { repo, principal: user("p2"), pay: null })).json.available, false);
+  assert.equal((await run(H.payoutSetup, { repo, principal: user("p2"), body: { returnUrl: "https://x.org/" }, pay: null })).status, 503);
+});

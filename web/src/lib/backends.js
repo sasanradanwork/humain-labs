@@ -175,6 +175,39 @@ function docBackend(store, kind) {
     async features() {
       return { passwords: true, email: false, codesShown: true };
     },
+    /* Payouts in the preview: the shape of the real thing with nothing behind it, so
+       the flow can be walked through without a payment service. */
+    async payouts() {
+      const me = myParticipant();
+      if (!me) throw new UserError("Set up your participant details before arranging payouts.");
+      let owed = 0;
+      for (const a of S.applications.filter((a) => a.userId === me.userId))
+        for (const e of S.ledger.filter((e) => e.applicationId === a.id))
+          owed += e.kind === "released" ? e.reward : e.kind === "paid" ? -e.reward : 0;
+      return { hasAccount: !!me.stripeAccountId, ready: !!me.payoutsReady, submitted: !!me.stripeAccountId, needs: [], owed: owed / 100, available: true, preview: true };
+    },
+    async setupPayouts() {
+      const me = myParticipant();
+      if (!me) throw new UserError("Set up your participant details before arranging payouts.");
+      await store.put("participants", { ...me, stripeAccountId: me.stripeAccountId || uid(), payoutsReady: true });
+      return { url: "", preview: true };
+    },
+    async sweepPayouts() {
+      const me = myParticipant();
+      if (!me || !me.payoutsReady) throw new UserError("Set up payouts first.");
+      let pence = 0;
+      let sent = 0;
+      for (const a of S.applications.filter((a) => a.userId === me.userId)) {
+        let owed = 0;
+        for (const e of S.ledger.filter((e) => e.applicationId === a.id))
+          owed += e.kind === "released" ? e.reward : e.kind === "paid" ? -e.reward : 0;
+        if (owed <= 0) continue;
+        await store.put("ledger", { ...entry({ kind: "paid", studyId: a.studyId, applicationId: a.id, reward: owed, note: "Sent (preview, no real money moved)." }), id: uid() });
+        pence += owed;
+        sent++;
+      }
+      return { sent, paid: pence / 100, preview: true };
+    },
     /** The same sums the live site does, over the preview's own data. */
     async studyForecast(b) {
       return forecast({
@@ -1069,6 +1102,15 @@ function azureBackend() {
     },
     async studyMoney(id) {
       return api("GET", "studies/" + encodeURIComponent(id) + "/money");
+    },
+    async payouts() {
+      return api("GET", "payouts");
+    },
+    async setupPayouts(returnUrl) {
+      return api("POST", "payouts/setup", { returnUrl });
+    },
+    async sweepPayouts() {
+      return api("POST", "payouts/sweep");
     },
     async advance(id) {
       const r = await api("POST", "applications/" + encodeURIComponent(id) + "/advance");

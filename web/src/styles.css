@@ -2406,6 +2406,16 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .elig .hint{margin:7px 0 16px;max-width:66ch}
 .elig .row2{margin-bottom:14px}
 
+/* What a participant is owed, and the one button that matters. The amount is the
+   loudest thing on it, because that is what they came to see. */
+.pay-state{margin-top:14px;padding:18px 20px;border-radius:14px;
+  border:1px solid var(--line);background:var(--wash)}
+.pay-owed{display:flex;align-items:baseline;gap:10px}
+.pay-owed-n{font-size:1.9rem;font-weight:700;letter-spacing:-.03em}
+.pay-owed-l{font-size:.85rem;color:var(--ink-soft)}
+.pay-says{margin:9px 0 0;font-size:.89rem;line-height:1.55;color:var(--ink-soft);max-width:58ch}
+.pay-do{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+
 /* ---- the study editor -------------------------------------------------
    Twenty-five questions is a wall as one column, so the questions sit on the right
    in named sections and the left carries a rail of what is done, with the card a

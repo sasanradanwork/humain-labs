@@ -4,13 +4,16 @@ const { deadSession, getPrincipal } = require("./lib/auth");
 const { sessionCookie, sessionIsLive } = require("./lib/accounts");
 const { cosmosRepo } = require("./lib/repo");
 const { acsMailer } = require("./lib/mailer");
+const { payouts } = require("./lib/payouts");
 const { HttpError } = require("./lib/validate");
 const H = require("./lib/handlers");
 const { verifyWebhook } = require("./lib/idcheck");
 
-let repo, mailer;
+let repo, mailer, pay;
 const getRepo = () => (repo ||= cosmosRepo());
 const getMailer = () => (mailer === undefined ? (mailer = acsMailer()) : mailer);
+// Null when no key is set, which every handler that moves money checks for.
+const getPay = () => (pay === undefined ? (pay = payouts({ key: process.env.STRIPE_SECRET_KEY })) : pay);
 
 function route(name, methods, path, handler) {
   app.http(name, {
@@ -37,7 +40,7 @@ function route(name, methods, path, handler) {
           principal = null;
           spent = true;
         }
-        const res = await handler({ repo, principal, params: request.params, query: request.query.get("q"), body, mailer: getMailer() });
+        const res = await handler({ repo, principal, params: request.params, query: request.query.get("q"), body, mailer: getMailer(), pay: getPay() });
         // One cookie at most: the one a handler set, or the clearing of a session this
         // server has stopped honouring. Leaving a dead cookie in place would have the
         // browser send it on every request for a month, each time to be ignored.
@@ -72,6 +75,9 @@ route("authResetConfirm", ["POST"], "auth/reset/confirm", H.resetConfirm);
 route("contact", ["POST"], "contact", H.contactSend);
 route("studyForecast", ["POST"], "studies/forecast", H.studyForecast);
 route("studyMoney", ["GET"], "studies/{id}/money", H.studyMoneyView);
+route("payouts", ["GET"], "payouts", H.payoutState);
+route("payoutsSetup", ["POST"], "payouts/setup", H.payoutSetup);
+route("payoutsSweep", ["POST"], "payouts/sweep", H.payoutSweep);
 route("me", ["GET"], "me", H.me);
 route("profile", ["PUT"], "profile", H.putProfile);
 route("groupsCreate", ["POST"], "groups", H.createGroup);

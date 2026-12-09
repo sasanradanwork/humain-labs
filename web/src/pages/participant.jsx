@@ -1,10 +1,11 @@
 // Participant details: set up once after registering, then used for every application.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChoiceField, CountryField, MultiPick } from "../components/fields.jsx";
 import { EDUCATION, EMPLOYMENT, LANGUAGES, SEX } from "../lib/eligibility.js";
 import { ChangePassword } from "../components/account.jsx";
 import { AUTH } from "../lib/store.js";
 import { plural } from "../lib/util.js";
+import { gbp } from "../lib/money.js";
 import { Field, Form, SubmitButton, navigate, useUI } from "../lib/ui.jsx";
 import { IdCheckPanel } from "../components/idcheck.jsx";
 
@@ -253,6 +254,8 @@ export function ParticipantProfile({ onDelete }) {
 
         <ChangePassword />
 
+        {p && <Payouts />}
+
         {p && (
           <div className="fsec" style={{ marginTop: 26 }}>
             <h2>Delete your profile</h2>
@@ -265,6 +268,100 @@ export function ParticipantProfile({ onDelete }) {
             </button>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Where a participant sets up being paid, and sees what is waiting for them.
+ *
+ * Earning and being paid are two different things here, deliberately. A reward is
+ * yours the moment the study is marked complete, whether or not we have your bank
+ * details yet — so this never says "you have not been paid", it says how much is
+ * waiting and what is needed to release it.
+ *
+ * Bank details and identity go to Stripe, not to us. There is nothing to type here.
+ */
+function Payouts() {
+  const { backend, toast } = useUI();
+  const [state, setState] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const look = async () => {
+    try {
+      setState(await backend.payouts());
+    } catch {
+      setState({ unavailable: true });
+    }
+  };
+  useEffect(() => {
+    look();
+  }, []);
+
+  if (!state) return null;
+  if (state.unavailable)
+    return (
+      <div className="fsec" style={{ marginTop: 26 }}>
+        <h2>Getting paid</h2>
+        <p className="hint">We can't reach payouts at the moment. Nothing you've earned is affected — try again shortly.</p>
+      </div>
+    );
+
+  const go = async (what) => {
+    setBusy(true);
+    try {
+      if (what === "sweep") {
+        const out = await backend.sweepPayouts();
+        toast(out.sent ? `Sent ${gbp(out.paid)} to your account.` : "Nothing waiting to send.");
+      } else {
+        const out = await backend.setupPayouts(location.href);
+        // Stripe hosts the form. In the preview there is nowhere to go, so it just
+        // comes back ready.
+        if (out.url && !out.preview) return void (location.href = out.url);
+        toast("Payouts set up.");
+      }
+      await look();
+    } catch (err) {
+      toast(err.message || "That didn't work.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fsec" style={{ marginTop: 26 }}>
+      <h2>Getting paid</h2>
+      <p className="hint">
+        Your bank details go to Stripe, who handle the payment, and never to us. A reward is yours as soon as the
+        researcher marks your part complete — if your details aren't set up by then, it waits here until they are.
+      </p>
+
+      <div className="pay-state">
+        <div className="pay-owed">
+          <span className="pay-owed-n">{gbp(state.owed)}</span>
+          <span className="pay-owed-l">{state.owed > 0 ? "earned and waiting" : "waiting to be sent"}</span>
+        </div>
+        <p className="pay-says">
+          {!state.hasAccount
+            ? "You haven't set up payouts yet. It takes a couple of minutes and only has to be done once."
+            : state.ready
+              ? "Your account is ready. Anything you earn is sent automatically."
+              : "Stripe still needs something from you before money can be sent."}
+        </p>
+        <div className="pay-do">
+          {!state.ready && (
+            <button type="button" className="btn btn-solid" disabled={busy} onClick={() => go("setup")}>
+              {state.hasAccount ? "Finish setting up payouts" : "Set up payouts"}
+            </button>
+          )}
+          {state.ready && state.owed > 0 && (
+            <button type="button" className="btn btn-solid" disabled={busy} onClick={() => go("sweep")}>
+              Send me {gbp(state.owed)}
+            </button>
+          )}
+          {state.ready && state.owed <= 0 && <span className="small soft">Nothing waiting.</span>}
+        </div>
       </div>
     </div>
   );
