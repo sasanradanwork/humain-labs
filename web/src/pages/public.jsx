@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { StepArt } from "../components/stepart.jsx";
+import { HeroArt } from "../components/heroart.jsx";
 import { Cover, DeadlinePill, Flag, Icon, Spark, TrendChips, VerifiedBadge } from "../components/ui.jsx";
 import { Globe } from "../components/globe.jsx";
 import { StudyAction, StudyCard, Toolbar, studyTrend, ApplicationStages } from "../components/cards.jsx";
@@ -502,7 +503,8 @@ export function Studies({ filters, setFilters, onApply, onNewStudy, onVerify }) 
     <>
       <PageHero
         image="/img/studies-hero.webp"
-        alt="A soft gradient of magenta and deep blue"
+        alt="A soft gradient of deep blue and red"
+        art="studies"
         title="Take part in research that matters"
         lede="Researchers post a short call here. Find one that fits, apply with the basics, and they'll get in touch directly."
       >
@@ -1045,14 +1047,23 @@ const FAQ = [
  * Pages that use it also carry the `on-help` style body class, which drops the usual band
  * of padding above `main` so the picture meets the header.
  */
-export function PageHero({ image, alt, title, lede, children }) {
+export function PageHero({ image, alt, title, lede, art, children }) {
   return (
-    <section className="page-hero" style={{ backgroundImage: `url(${image})` }} role="img" aria-label={alt}>
+    <section
+      className={`page-hero${art ? " page-hero-art" : ""}`}
+      style={{ backgroundImage: `url(${image})` }}
+      role="img"
+      aria-label={alt}
+    >
       <div className="page-hero-in">
         <h1>{title}</h1>
         {lede && <p>{lede}</p>}
         {children}
       </div>
+      {/* The three directory pages carry a drawing of what they list. It is decoration
+          and answers the pointer, so it sits outside the text and out of the reading
+          order entirely. */}
+      {art && <HeroArt kind={art} />}
     </section>
   );
 }

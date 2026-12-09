@@ -179,8 +179,7 @@ export function HeroArt({ kind }) {
         const g = itemEls.current[i];
         if (!g) return;
         const t = at[i];
-        // Each kind answers in its own way: a person steps forward, a study on the
-        // dial swells as the needle reaches it, a ring breathes.
+        // Each kind answers in its own way: a person steps forward, a ring breathes.
         if (it.type === "person") g.setAttribute("transform", `translate(0 ${(-12 * t).toFixed(2)})`);
         else {
           const s = 1 + 0.045 * t;
