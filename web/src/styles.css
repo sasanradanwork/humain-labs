@@ -2250,6 +2250,91 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .page-hero .btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
 @media (prefers-reduced-motion:reduce){.page-hero .btn{transition:none}}
 
+/* The three directory heroes ----------------------------------------------
+   Studies, researchers and groups are the same kind of page — a picture, a
+   sentence, a way in — so they are built to one measure: the same height
+   whatever the lede runs to, the words ranged left against the picture, and a
+   drawing of what the page lists on the right. The lede can be two lines on one
+   page and four on another; the band stays put either way. */
+.page-hero-art{display:grid;align-content:center;align-items:center;
+  grid-template-columns:minmax(0,1fr) clamp(300px,40%,470px);
+  gap:40px;box-sizing:border-box;min-height:440px;text-align:left;
+  /* Full width, so the picture still reaches both edges, with the words held to
+     the same measure as the page below. */
+  padding:48px max(24px,calc((100% - 1180px) / 2 + 24px)) 52px}
+.page-hero-art .page-hero-in{margin:0;max-width:none}
+.page-hero-art h1{max-width:15ch}
+.page-hero-art p{margin-left:0;margin-right:0;max-width:52ch}
+.page-hero-art .page-hero-btns{justify-content:flex-start}
+.page-hero-art .page-hero-note{margin-inline:0}
+
+/* The drawing. It fills its column, sits a little above the optical centre so it
+   reads with the heading rather than under it, and never takes a click: the
+   pointer passes through to whatever is behind. */
+/* The drawing is landscape, the shape of the space beside the words, and it is set
+   against the right-hand gutter so its edge answers the left edge of the heading
+   rather than floating somewhere in the middle of its column. */
+.hero-art{width:100%;max-width:470px;height:auto;display:block;pointer-events:none;
+  justify-self:end;overflow:visible}
+
+/* Two colours a page, both lifted off that page's own photograph so the drawing
+   belongs to the band rather than sitting on top of it: the quieter one draws the
+   structure, the brighter one marks what is being measured and is what lights up.
+   They are fixed rather than themed, because the band is a dark picture either way. */
+.hero-art-studies{--art-1:#A9B6FF;--art-2:#FF7E9B}      /* the blue and the crimson */
+.hero-art-researchers{--art-1:#BCA3FF;--art-2:#5FD3D8}  /* the violet and the teal */
+.hero-art-groups{--art-1:#7FE0A4;--art-2:#6FC6EC}       /* the green and the blue */
+
+.hero-art .dr{stroke:var(--art-1);stroke-width:1.15;opacity:.44;
+  stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;
+  animation:art-draw .9s cubic-bezier(.4,0,.2,1) forwards;
+  animation-delay:calc(var(--d,0) * 80ms + 120ms);
+  transition:opacity .4s ease,stroke-width .4s ease,stroke .4s ease}
+.hero-art .pop{fill:var(--art-2);stroke:none;opacity:0;
+  animation:hero-pop .45s ease forwards;
+  animation-delay:calc(var(--d,0) * 80ms + 360ms);
+  transition:opacity .4s ease,r .4s ease}
+/* The measured part of each drawing — places taken, how far along somebody is.
+   It is the only heavy mark, so the eye goes to it. */
+.hero-art .fill{stroke:var(--art-2);stroke-width:4;stroke-linecap:round;opacity:.72;
+  stroke-dasharray:1;stroke-dashoffset:1;
+  animation:art-draw .8s cubic-bezier(.4,0,.2,1) forwards;
+  animation-delay:calc(var(--d,0) * 80ms + 420ms);
+  transition:opacity .4s ease,stroke-width .4s ease}
+.hero-art .ring{opacity:.52;stroke-width:1.4}
+.hero-art .shape{opacity:.44;stroke-width:1.3}
+.hero-art .body{opacity:.62}
+.hero-art .head-o{opacity:.62}
+/* What the glass is over: the same field, drawn larger and clearly. */
+.hero-art .through .shape{opacity:.95;stroke:var(--art-2);stroke-width:1.5}
+.hero-art .through .core{opacity:.9}
+/* The glass itself. The faint wash inside the rim is what makes it read as a
+   lens rather than a ring. */
+.hero-art .lens-glint{fill:var(--art-2);opacity:.06}
+.hero-art .rim{stroke:var(--art-2);opacity:.92;stroke-width:2.6}
+.hero-art .glint{stroke:var(--art-2);opacity:.4;stroke-width:1.8}
+.hero-art .handle{stroke:var(--art-2);opacity:.9;stroke-width:6;stroke-linecap:round}
+.hero-art .mark{stroke:var(--art-2);opacity:.66;stroke-width:1.6;
+  stroke-linejoin:round}
+.hero-art .shared{opacity:0;animation:hero-pop .45s ease forwards;
+  animation-delay:calc(var(--d,0) * 80ms + 500ms)}
+
+/* What the pointer is nearest. A card lifts, a row reaches, a ring breathes — and
+   whichever it is, it comes forward in the brighter colour. */
+.hero-art .hero-piece{transition:none}
+.hero-art [data-on] .dr{stroke:var(--art-2);opacity:.9;stroke-width:1.5}
+.hero-art [data-on] .ring{opacity:1;stroke-width:1.8}
+.hero-art [data-on] .body{opacity:.95}
+.hero-art [data-on] .core{opacity:1}
+.hero-art [data-on] .pop,.hero-art [data-on] .mark{opacity:1}
+.hero-art [data-on] .face{opacity:1}
+.hero-art .shared[data-on]{opacity:1;r:7}
+@keyframes hero-pop{to{opacity:.88}}
+@media (prefers-reduced-motion:reduce){
+  .hero-art .dr,.hero-art .fill{animation:none;stroke-dashoffset:0;transition:none}
+  .hero-art .pop,.hero-art .shared{animation:none;opacity:.88;transition:none}
+}
+
 .help-body{padding-bottom:12px}
 
 /* The groups down one side, the questions beside them, the addresses underneath
@@ -2348,6 +2433,11 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 }
 @media (max-width:900px){
   .page-hero{padding:56px 20px 62px;margin-bottom:30px}
+  /* Narrow, the drawing would take the half of the band that the words need, so
+     it goes and the three pages keep their common height without it. */
+  .page-hero-art{grid-template-columns:1fr;min-height:340px;padding:56px 20px 62px}
+  .page-hero-art .hero-art{display:none}
+  .page-hero-art h1{max-width:none}
   /* One column: the groups across the top, then the questions, then the
      addresses — which is the order somebody reads them in anyway. */
   .help-cols{grid-template-columns:1fr;grid-template-areas:"tabs" "main" "contact";gap:0}
