@@ -1260,9 +1260,11 @@ export function Help() {
               </section>
             )}
           </div>
-
-          <ContactForm />
         </div>
+
+        {/* Outside the two columns, so the sticky group rail is bounded by the
+            questions it belongs to and cannot run on into this band. */}
+        <ContactForm />
       </div>
     </div>
   );
@@ -1407,16 +1409,14 @@ function Topics({ topic, onPick }) {
     const m = mark.current;
     const on = box.current && box.current.querySelector("[data-on]");
     if (!on || !m) return;
-    // Measured against where the marker actually is, then corrected by the
-    // difference. That holds whatever the marker's containing block turns out to
-    // be, which is the part that is easy to get wrong.
+    // Measured straight off the control. Correcting from wherever the marker
+    // happens to be instead would read a position mid-transition and carry that
+    // error into the next move, which is how it ended up stranded.
     const move = () => {
-      const here = m.getBoundingClientRect();
+      const box = m.parentElement.getBoundingClientRect();
       const want = on.getBoundingClientRect();
-      const x = (parseFloat(m.dataset.x) || 0) + (want.left - here.left);
-      m.dataset.x = x;
-      m.style.setProperty("--x", `${x}px`);
-      m.style.setProperty("--w", `${want.width}px`);
+      m.style.setProperty("--x", `${(want.left - box.left).toFixed(1)}px`);
+      m.style.setProperty("--w", `${want.width.toFixed(1)}px`);
     };
     move();
     const ro = new ResizeObserver(move);

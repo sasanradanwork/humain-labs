@@ -2366,7 +2366,7 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
    the groups. Stacked, the three groups ran past two screens and the contact
    details sat below fourteen questions where nobody looked for them. */
 .help-cols{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);gap:16px 56px;
-  grid-template-areas:"tabs main" "contact contact";align-content:start}
+  grid-template-areas:"tabs main";align-content:start}
 .help-tabs{grid-area:tabs;position:sticky;top:96px;align-self:start;
   display:flex;flex-direction:column;gap:2px;padding-left:18px}
 /* The bar against the open group. Position and height are measured from the row
@@ -2517,7 +2517,7 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
   .cart-gone,.cart-dot,.cart-s,.cart-tick{transition:none}
 }
 
-.help-contact{grid-area:contact;margin-top:52px;padding-top:30px;border-top:1px solid var(--line)}
+.help-contact{margin-top:52px;padding-top:30px;border-top:1px solid var(--line)}
 
 @media (prefers-reduced-motion:reduce){
   .help-panel,.help-results,.help-row{animation:none}
@@ -2569,7 +2569,7 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
   .page-hero-art h1{max-width:none}
   /* One column: the groups across the top, then the questions, then the
      addresses — which is the order somebody reads them in anyway. */
-  .help-cols{grid-template-columns:1fr;grid-template-areas:"tabs" "main" "contact";gap:0}
+  .help-cols{grid-template-columns:1fr;grid-template-areas:"tabs" "main";gap:0}
   .help-tabs{position:static;flex-direction:row;flex-wrap:wrap;gap:4px 22px;margin-bottom:22px;
     padding:0 0 12px;border-bottom:1px solid var(--line)}
   .help-tabs button{font-size:.9rem;padding:2px 0;width:auto}
