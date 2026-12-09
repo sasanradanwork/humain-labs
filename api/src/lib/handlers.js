@@ -1797,8 +1797,11 @@ async function contactSend({ body, mailer, now = Date.now() }) {
   await mailer.send({
     to: contactTo(topic),
     subject,
-    // The sender's own address goes in the body rather than the From line, which
-    // would be spoofing them.
+    // Their address cannot go in the From line — that is spoofing them — so it goes
+    // in Reply-To, which is what makes hitting Reply write back to them, and in the
+    // body as well for anything that ignores the header.
+    replyTo: email,
+    replyToName: name,
     text: `${name} <${email}> wrote from the help page:\n\n${message}\n\n— reply to ${email}`,
   });
   contactSeen.set(email, now);

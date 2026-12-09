@@ -2160,7 +2160,9 @@ test("the contact form: goes to one of our own addresses, once a minute, and nev
   assert.equal((await run(H.contactSend, { body: msg, mailer, now: 1000 })).status, 200);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, "partners@humainlabs.org");
-  assert.ok(sent[0].text.includes("a.kaur@example.com"), "the reply address belongs in the body");
+  assert.equal(sent[0].replyTo, "a.kaur@example.com", "hitting Reply must write back to whoever wrote in");
+  assert.equal(sent[0].replyToName, "Amrit Kaur");
+  assert.ok(sent[0].text.includes("a.kaur@example.com"), "and it belongs in the body too, for anything that ignores the header");
   assert.ok(sent[0].text.includes("A question about posting a study."));
 
   const reported = await run(H.contactSend, { body: { ...msg, email: "b@example.com", topic: "report" }, mailer, now: 2000 });
