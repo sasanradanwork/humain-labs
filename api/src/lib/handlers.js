@@ -3,7 +3,7 @@ const { screenFields } = require("./moderation");
 const { startStripeCheck } = require("./idcheck");
 const crypto = require("node:crypto");
 const V = require("./validate");
-const { feeBreakdown, gbp } = require("./money");
+const { PLATFORM_FEE_RATE, feeBreakdown, entry, studyMoney, gbp, pence } = require("./money");
 const { forecast } = require("./forecast");
 const EL = require("./eligibility");
 const { trendFor } = require("./trending");
@@ -920,11 +920,21 @@ function timelineOf(b) {
 
 // Once a study is posted its money is committed and participants are counting on the end date,
 // so these are fixed. Everything else about the study stays editable.
+/**
+ * What a posted study may no longer change.
+ *
+ * The reward is a promise: somebody applied because the study said £8, and it has to
+ * still say £8 when they finish. The dates are the same kind of promise.
+ *
+ * The number of places is not on this list any more. Places are charged as they are
+ * taken rather than paid for up front, so opening more costs nothing until somebody
+ * takes one — and a researcher who is recruiting well should not have to post a second
+ * study to carry on. Taking places away is handled separately, because the only ones
+ * that cannot go are the ones already spoken for.
+ */
 const LOCKED = [
   ["endDate", "the study end date", "date"],
   ["validationEnd", "the validation date", "date"],
-  ["budget", "the budget", "money"],
-  ["participantsWanted", "the number of participants", "money"],
   ["rewardEach", "the reward for each participant", "money"],
 ];
 const sameValue = (type, a, b) => (type === "date" ? String(a) === String(b) : Math.abs(Number(a) - Number(b)) < 0.005);
@@ -949,17 +959,15 @@ async function normalizeStudy(repo, me, b) {
     // recognise is dropped rather than stored and drawn later.
     cover: isCover(b.cover) ? String(b.cover) : "",
     closesAt: V.date(b.closesAt, "Closing date"),
-    // The researcher funds the study up front: the budget pays the platform fee and every participant's reward.
-    budget: V.money(b.budget, "Study budget", { min: 1, max: 1000000, required: true }),
+    // Not asked for any more. A study costs what its places cost, and each place is
+    // charged as it is taken, so there is nothing for a researcher to work out and
+    // nothing to get wrong. Kept on the record as what the study commits to at most.
+    budget: 0,
     participantsWanted: V.int(b.participantsWanted, "Participants needed", { min: 1, max: 10000, required: true }),
     rewardEach: V.money(b.rewardEach, "Reward for each participant", { min: 0.01, max: 100000, required: true }),
     ...timeline,
   };
-  const split = feeBreakdown(s.budget, s.participantsWanted, s.rewardEach);
-  if (split.overspent)
-    throw bad(
-      `After the platform fee your budget leaves ${gbp(split.available)} for participants, but ${s.participantsWanted} \u00d7 ${gbp(s.rewardEach)} comes to ${gbp(split.allocated)}. Raise the budget, ask for fewer participants, or lower the reward.`
-    );
+  s.budget = feeBreakdown(s.participantsWanted, s.rewardEach).total;
   if (!s.closesAt) throw bad("Closing date is required.");
   const max = new Date(); max.setFullYear(max.getFullYear() + 1);
   if (s.closesAt < today()) throw bad("Closing date can't be in the past.");
@@ -1029,11 +1037,42 @@ async function updateStudy({ repo, principal, body, params, screen }) {
       throw bad(`You can't change ${label} once a study is posted, because participants and their payments depend on it.`);
     if (existing[k] != null) asked[k] = existing[k];
   }
+  // Places can be opened freely, because an empty place costs nothing until somebody
+  // takes it. The ones already taken cannot be closed: somebody is in the middle of
+  // the study on the strength of one.
+  const taken = studyMoney(await repo.where("ledger", "studyId", existing.id), existing).taken;
+  const wanted = Math.floor(Number(asked.participantsWanted));
+  if (Number.isFinite(wanted) && wanted < taken)
+    throw bad(
+      `${taken} ${taken === 1 ? "person has" : "people have"} already started this study, so you can't set it to fewer than ${taken} ${taken === 1 ? "place" : "places"}.`
+    );
+
   const s = await normalizeStudy(repo, me, asked);
   const doc = setReview({ ...s, id: existing.id, postedAt: existing.postedAt }, await screenFields(studyText(s), { screen }));
   await repo.upsert("studies", doc);
   return ok(doc);
 }
+
+/**
+ * Where a study's money stands. Only the researcher who posted it may look: it is
+ * their spending, and nobody else's business.
+ */
+async function studyMoneyView({ repo, principal, params }) {
+  const me = await needResearcher(repo, principal);
+  const study = await repo.get("studies", params.id);
+  if (!study) throw new HttpError(404, "That study doesn't exist.");
+  if (study.researcherId !== me.id) throw new HttpError(403, "Only the researcher who posted this study can see what it has spent.");
+  const book = await repo.where("ledger", "studyId", study.id);
+  return ok({
+    ...studyMoney(book, study),
+    // The entries themselves, newest first, so the figures above can be checked
+    // rather than taken on trust.
+    entries: book
+      .map(({ kind, reward, fee, at, note }) => ({ kind, reward, fee, at, note }))
+      .sort((a, b) => String(b.at).localeCompare(String(a.at))),
+  });
+}
+
 async function deleteStudy({ repo, principal, params }) {
   const me = await needResearcher(repo, principal);
   const existing = await repo.get("studies", params.id);
@@ -1575,6 +1614,8 @@ async function rateApplication({ repo, principal, params, body, now = Date.now()
 // Without Stripe configured, only the local preview skips the check; a live site refuses.
 /* ---------- study stages ---------- */
 // Participants move through these stages. A researcher approves them on, or rejects them at eligibility and they are withdrawn.
+const STAGE_EXPERIMENT = 2; // starting it is the point of no return
+const STAGE_DONE = 4;
 const STAGES = ["Applied", "Eligibility confirmed", "Experiment", "Validation", "Completed"];
 async function ownApplication(repo, principal, id) {
   const me = await needResearcher(repo, principal);
@@ -1591,9 +1632,50 @@ async function advanceApplication({ repo, principal, params, now = Date.now() })
   const stage = Number.isInteger(a.stage) ? a.stage : 0;
   if (stage >= STAGES.length - 1) throw new HttpError(409, "This participant has already completed the study.");
   const next = stage + 1;
+
+  // Two stages cost money, and this is where the money follows the stages.
+  //
+  // Starting the experiment is the point of no return: from here the researcher
+  // cannot reject this person, so this is where their reward is taken and set aside.
+  // A place that cannot be paid for is not a place, so this is also the only point
+  // where a study can run out of room.
+  //
+  // Completing is where the reward stops being set aside and becomes theirs.
+  if (next === STAGE_EXPERIMENT || next === STAGE_DONE) {
+    const study = await repo.get("studies", a.studyId);
+    const book = await repo.where("ledger", "studyId", a.studyId);
+    const each = pence(study?.rewardEach);
+    if (next === STAGE_EXPERIMENT) {
+      const money = studyMoney(book, study || {});
+      if (money.placesLeft <= 0)
+        throw new HttpError(
+          409,
+          `All ${money.plan.places} places on this study are taken. Raise the number of participants if you want to take on more.`
+        );
+      await addEntry(repo, {
+        kind: "held", studyId: a.studyId, applicationId: a.id,
+        reward: each, fee: Math.round(each * PLATFORM_FEE_RATE), at: new Date(now).toISOString(),
+        note: "Place taken: the experiment has started.",
+      });
+    } else {
+      await addEntry(repo, {
+        kind: "released", studyId: a.studyId, applicationId: a.id,
+        reward: each, at: new Date(now).toISOString(),
+        note: "The study is complete and the reward is earned.",
+      });
+    }
+  }
+
   const doc = { ...a, stage: next, stageDates: { ...(a.stageDates || {}), [next]: today(now) } };
   await repo.upsert("applications", doc);
   return ok({ id: a.id, stage: next, stageDates: doc.stageDates });
+}
+
+/** One line in the book. Entries are only ever added, never changed or removed. */
+async function addEntry(repo, fields) {
+  const row = entry(fields);
+  await repo.upsert("ledger", { ...row, id: `led:${row.studyId}:${row.applicationId}:${row.kind}:${row.at}` });
+  return row;
 }
 // Reject at eligibility: the participant is withdrawn and does not proceed.
 async function rejectApplication({ repo, principal, params, now = Date.now() }) {
@@ -1864,7 +1946,7 @@ async function contactSend({ body, mailer, now = Date.now() }) {
 }
 
 module.exports = {
-  contactSend, studyForecast,
+  contactSend, studyForecast, studyMoneyView,
   idStart, identityEvent,
   publicData, network, me, verifyStart, verifyConfirm, fetchScholar, rorSearch, putProfile, createGroup, updateGroup, deleteGroup,
   createStudy, updateStudy, deleteStudy, studyApplicants, apply, myApplications, canEditGroup,

@@ -23,7 +23,7 @@ export function participantStats(apps) {
   };
 }
 // accounts hold the email address and password hash someone registered with.
-export const COLS = ["researchers", "participants", "studies", "groups", "applications", "photos", "accounts"];
+export const COLS = ["researchers", "participants", "studies", "groups", "applications", "ledger", "photos", "accounts"];
 
 let version = 0;
 const listeners = new Set();

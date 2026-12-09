@@ -602,38 +602,38 @@ function ReachPreview({ participantsWanted }) {
   );
 }
 
-// What the researcher pays and where it goes, worked out as they type.
-function CostPreview({ budget, participantsWanted, rewardEach }) {
-  const split = feeBreakdown(budget, participantsWanted, rewardEach);
-  const n = Number(participantsWanted) || 0;
+/**
+ * What the study will cost, worked out as they type.
+ *
+ * The fee goes on top rather than coming out of a total, because "100 people at £8 is
+ * £960" is the question a researcher asked, and "your £1,000 only reaches 80 of them"
+ * is not. There is nothing to overspend and nothing to balance: the places and the
+ * reward are the only two numbers, and the rest is arithmetic.
+ */
+function CostPreview({ participantsWanted, rewardEach }) {
+  const split = feeBreakdown(participantsWanted, rewardEach);
+  const n = split.places;
+  if (!n || !Number(rewardEach)) return null;
   return (
     <div className="cost" aria-live="polite">
       <div className="cost-row">
-        <span>Study budget, paid up front</span>
-        <b>{gbp(split.budget)}</b>
+        <span>
+          {n} {n === 1 ? "place" : "places"} &times; {gbp(split.rewardEach)}
+        </span>
+        <b>{gbp(split.rewards)}</b>
       </div>
       <div className="cost-row">
         <span>Platform fee ({FEE_PERCENT})</span>
-        <b>&minus;{gbp(split.fee)}</b>
+        <b>{gbp(split.fee)}</b>
       </div>
       <div className="cost-row sum">
-        <span>Left for participants</span>
-        <b>{gbp(split.available)}</b>
-      </div>
-      <div className="cost-row">
-        <span>
-          {n || 0} {n === 1 ? "participant" : "participants"} &times; {gbp(rewardEach)}
-        </span>
-        <b>{gbp(split.allocated)}</b>
-      </div>
-      <div className={"cost-row sum" + (split.overspent ? " over" : "")}>
-        <span>{split.overspent ? "Over budget by" : "Not allocated"}</span>
-        <b>{gbp(Math.abs(split.unallocated))}</b>
+        <span>If every place is taken</span>
+        <b>{gbp(split.total)}</b>
       </div>
       <p className="small soft" style={{ margin: "10px 0 0" }}>
-        {split.overspent
-          ? "Raise the budget, ask for fewer participants, or lower the reward."
-          : `Each participant is paid ${gbp(rewardEach)} as they complete the study. If you don't fill all ${n || 0} places, the rewards you don't use are refunded to whatever you paid with.`}
+        You're charged {gbp(split.perPlace)} each time somebody starts the study, not up front. If
+        you only fill half the places you pay for half. Each participant is paid{" "}
+        {gbp(split.rewardEach)}, and that doesn't change once the study is posted.
       </p>
     </div>
   );
@@ -702,12 +702,10 @@ export function StudyEditor({ route, onDelete }) {
   // Dates and money participants depend on are fixed once the study is posted.
   const locked = !!existing;
   const [money, setMoney] = useState({
-    budget: s.budget ?? "",
     participantsWanted: s.participantsWanted ?? "",
     rewardEach: s.rewardEach ?? "",
   });
   const onMoney = (k) => (e) => setMoney((m) => ({ ...m, [k]: e.target.value }));
-  const posted = locked ? feeBreakdown(s.budget, s.participantsWanted, s.rewardEach) : null;
   const back = existing ? `#/studies/${encodeURIComponent(existing.id)}` : "#/studies";
   return (
     <div className="wrap">
@@ -772,79 +770,45 @@ export function StudyEditor({ route, onDelete }) {
             </div>
 
             <fieldset className="tl-form">
-              <legend>Budget</legend>
-              {locked ? (
-                <>
-                  <p className="small soft" style={{ marginTop: 0 }}>
-                    The budget is fixed once a study is posted, because it is paid up front and participants are paid from it.
-                  </p>
-                  <div className="cost">
-                    <div className="cost-row">
-                      <span>Study budget</span>
-                      <b>{gbp(posted.budget)}</b>
-                    </div>
-                    <div className="cost-row">
-                      <span>Platform fee ({FEE_PERCENT})</span>
-                      <b>&minus;{gbp(posted.fee)}</b>
-                    </div>
-                    <div className="cost-row sum">
-                      <span>
-                        {s.participantsWanted || 0} &times; {gbp(s.rewardEach)} for participants
-                      </span>
-                      <b>{gbp(posted.allocated)}</b>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <Field label="Study budget (£)" required>
-                    <input
-                      name="budget"
-                      type="number"
-                      required
-                      min="1"
-                      max="1000000"
-                      step="0.01"
-                      inputMode="decimal"
-                      value={money.budget}
-                      onChange={onMoney("budget")}
-                      placeholder="e.g. 500"
-                    />
-                  </Field>
-                  <div className="row2">
-                    <Field label="Participants needed" required>
-                      <input
-                        name="participantsWanted"
-                        type="number"
-                        required
-                        min="1"
-                        max="10000"
-                        step="1"
-                        inputMode="numeric"
-                        value={money.participantsWanted}
-                        onChange={onMoney("participantsWanted")}
-                        placeholder="e.g. 20"
-                      />
-                    </Field>
-                    <Field label="Reward for each participant (£)" required>
-                      <input
-                        name="rewardEach"
-                        type="number"
-                        required
-                        min="0.01"
-                        max="100000"
-                        step="0.01"
-                        inputMode="decimal"
-                        value={money.rewardEach}
-                        onChange={onMoney("rewardEach")}
-                        placeholder="e.g. 20"
-                      />
-                    </Field>
-                  </div>
-                  <CostPreview {...money} />
-                  <ReachPreview participantsWanted={money.participantsWanted} />
-                </>
-              )}
+              <legend>Places and reward</legend>
+              <p className="small soft" style={{ marginTop: 0 }}>
+                {locked
+                  ? "The reward is fixed once a study is posted, because people applied on the strength of it. You can open more places whenever you like — nothing is charged for a place until somebody takes it."
+                  : "You're charged as people take part, not up front. Say how many you want and what each is paid, and we'll show you what it comes to."}
+              </p>
+              <div className="row2">
+                <Field label="Places" required>
+                  <input
+                    name="participantsWanted"
+                    type="number"
+                    required
+                    min="1"
+                    max="10000"
+                    step="1"
+                    inputMode="numeric"
+                    value={money.participantsWanted}
+                    onChange={onMoney("participantsWanted")}
+                    placeholder="e.g. 20"
+                  />
+                </Field>
+                <Field label="Reward for each participant (£)" required>
+                  <input
+                    name="rewardEach"
+                    type="number"
+                    required
+                    min="0.01"
+                    max="100000"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={money.rewardEach}
+                    onChange={onMoney("rewardEach")}
+                    placeholder="e.g. 20"
+                    disabled={locked}
+                  />
+                </Field>
+              </div>
+              <CostPreview {...money} />
+              <ReachPreview participantsWanted={money.participantsWanted} />
             </fieldset>
 
             <fieldset className="tl-form">
@@ -1108,8 +1072,10 @@ export function ManageStudy({ route, onEditStudy, onDeleteStudy, onRate }) {
       <section className="dash-sec">
         <div className="intro">
           <div>
-            <h2>Budget</h2>
-            <p className="soft small">Paid up front when the study is posted. Fixed once it is live.</p>
+            <h2>What this study costs</h2>
+            <p className="soft small">
+              Charged as each place is taken. Nothing is owed for places nobody takes.
+            </p>
           </div>
         </div>
         <div className="cost">

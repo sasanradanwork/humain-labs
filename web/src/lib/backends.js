@@ -13,7 +13,7 @@ import { COUNTRY_NAMES } from "./lists.js";
 import { isCover } from "./covers.js";
 import { forecast } from "./forecast.js";
 import { matchParticipant, normalizeEligibility } from "./eligibility.js";
-import { feeBreakdown, gbp } from "./money.js";
+import { PLATFORM_FEE_RATE, entry, feeBreakdown, gbp, pence, studyMoney } from "./money.js";
 import DEMO from "../data/seed.json";
 import { freshen } from "./freshen.js";
 
@@ -356,21 +356,16 @@ function docBackend(store, kind) {
       for (const [k, label] of TL) if (!s[k]) throw new UserError(`${label} is required.`);
       for (let i = 1; i < TL.length; i++) if (s[TL[i][0]] < s[TL[i - 1][0]]) throw new UserError(`${TL[i][1]} can't be before ${TL[i - 1][1].toLowerCase()}.`);
       if (s.endDate < today()) throw new UserError("The study end date can't be in the past.");
-      // The researcher funds the study up front, so the budget has to cover the fee and every reward.
-      const budget = Number(s.budget);
+      // A study costs what its places cost, charged as each one is taken, so there is
+      // no total to supply and nothing to overspend.
       const wanted = Number(s.participantsWanted);
       const reward = Number(s.rewardEach);
-      if (!(budget >= 1)) throw new UserError("Study budget is required.");
       if (!Number.isInteger(wanted) || wanted < 1) throw new UserError("Participants needed must be a whole number of 1 or more.");
       if (!(reward > 0)) throw new UserError("Reward for each participant is required.");
       // Mirrors the server: one of ours or nothing at all.
       // Mirrors the server for the criteria too: cleaned to the known values.
       s = { ...s, cover: isCover(s.cover) ? String(s.cover) : "", eligibility: normalizeEligibility(s.eligibility, COUNTRY_NAMES) };
-      const split = feeBreakdown(budget, wanted, reward);
-      if (split.overspent)
-        throw new UserError(
-          `After the platform fee your budget leaves ${gbp(split.available)} for participants, but ${wanted} \u00d7 ${gbp(reward)} comes to ${gbp(split.allocated)}. Raise the budget, ask for fewer participants, or lower the reward.`
-        );
+      const budget = feeBreakdown(wanted, reward).total;
       if (s.groupId && !S.groups.some((g) => g.id === s.groupId && g.members.some((m) => m.researcherId === me.id)))
         throw new UserError("You can only link a study to a group you're a member of.");
       const base = { ...s, budget, participantsWanted: wanted, rewardEach: reward, researcherId: me.id, researcherName: me.name, researcherEmail: me.email, institution: me.institution };
@@ -378,7 +373,11 @@ function docBackend(store, kind) {
         const ex = S.studies.find((x) => x.id === id);
         if (!ex || ex.researcherId !== me.id) throw new UserError("Only the researcher who posted this study can change it.");
         // Dates and money that participants depend on are fixed once a study is posted.
-        const doc = { ...base, id, postedAt: ex.postedAt, endDate: ex.endDate, validationEnd: ex.validationEnd, budget: ex.budget, participantsWanted: ex.participantsWanted, rewardEach: ex.rewardEach };
+        const taken = studyMoney(S.ledger.filter((e) => e.studyId === id), ex).taken;
+        if (wanted < taken)
+          throw new UserError(`${taken} ${taken === 1 ? "person has" : "people have"} already started this study, so you can't set it to fewer than ${taken} ${taken === 1 ? "place" : "places"}.`);
+        // The reward and the dates are promises. The places are not.
+        const doc = { ...base, id, postedAt: ex.postedAt, endDate: ex.endDate, validationEnd: ex.validationEnd, rewardEach: ex.rewardEach, budget: feeBreakdown(wanted, ex.rewardEach).total };
         await store.put("studies", doc);
         return doc;
       }
@@ -697,9 +696,45 @@ function docBackend(store, kind) {
       if (ex.status === "withdrawn") throw new UserError("This participant has been withdrawn, so they can't move on.");
       const stage = Number.isInteger(ex.stage) ? ex.stage : 0;
       if (stage >= 4) throw new UserError("This participant has already completed the study.");
-      const doc = { ...ex, stage: stage + 1, stageDates: { ...(ex.stageDates || {}), [stage + 1]: today() } };
+      const next = stage + 1;
+
+      // The same two points the live site charges and pays at: starting the
+      // experiment is the point of no return, completing is when it is earned.
+      if (next === 2 || next === 4) {
+        const book = S.ledger.filter((e) => e.studyId === st.id);
+        const each = pence(st.rewardEach);
+        if (next === 2) {
+          const money = studyMoney(book, st);
+          if (money.placesLeft <= 0)
+            throw new UserError(`All ${money.plan.places} places on this study are taken. Raise the number of participants if you want to take on more.`);
+          await store.put("ledger", {
+            ...entry({ kind: "held", studyId: st.id, applicationId: ex.id, reward: each, fee: Math.round(each * PLATFORM_FEE_RATE), note: "Place taken: the experiment has started." }),
+            id: uid(),
+          });
+        } else {
+          await store.put("ledger", {
+            ...entry({ kind: "released", studyId: st.id, applicationId: ex.id, reward: each, note: "The study is complete and the reward is earned." }),
+            id: uid(),
+          });
+        }
+      }
+
+      const doc = { ...ex, stage: next, stageDates: { ...(ex.stageDates || {}), [next]: today() } };
       await store.put("applications", doc);
       return doc;
+    },
+    /** Where this study's money stands, for the researcher who posted it. */
+    async studyMoney(id) {
+      const me = needResearcher();
+      const st = S.studies.find((x) => x.id === id);
+      if (!st || st.researcherId !== me.id) throw new UserError("Only the researcher who posted this study can see what it has spent.");
+      const book = S.ledger.filter((e) => e.studyId === id);
+      return {
+        ...studyMoney(book, st),
+        entries: book
+          .map(({ kind, reward, fee, at, note }) => ({ kind, reward, fee, at, note }))
+          .sort((a, b) => String(b.at).localeCompare(String(a.at))),
+      };
     },
     async reject(id) {
       const me = needResearcher();
@@ -1031,6 +1066,9 @@ function azureBackend() {
       const r = await api("POST", "applications", a);
       await self.after();
       return r;
+    },
+    async studyMoney(id) {
+      return api("GET", "studies/" + encodeURIComponent(id) + "/money");
     },
     async advance(id) {
       const r = await api("POST", "applications/" + encodeURIComponent(id) + "/advance");

@@ -70,6 +70,8 @@ route("authAccount", ["DELETE"], "account", H.deleteAccount);
 route("authResetStart", ["POST"], "auth/reset", H.resetStart);
 route("authResetConfirm", ["POST"], "auth/reset/confirm", H.resetConfirm);
 route("contact", ["POST"], "contact", H.contactSend);
+route("studyForecast", ["POST"], "studies/forecast", H.studyForecast);
+route("studyMoney", ["GET"], "studies/{id}/money", H.studyMoneyView);
 route("me", ["GET"], "me", H.me);
 route("profile", ["PUT"], "profile", H.putProfile);
 route("groupsCreate", ["POST"], "groups", H.createGroup);

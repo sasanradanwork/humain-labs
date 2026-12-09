@@ -81,6 +81,8 @@ const routes = [
   ["POST", /^auth\/register$/, H.registerAccount], ["POST", /^auth\/signin$/, H.signInAccount], ["POST", /^auth\/signout$/, H.signOutAccount], ["POST", /^auth\/password$/, H.changePassword], ["DELETE", /^account$/, H.deleteAccount],
   ["POST", /^auth\/reset$/, H.resetStart], ["POST", /^auth\/reset\/confirm$/, H.resetConfirm],
   ["POST", /^contact$/, H.contactSend],
+  ["POST", /^studies\/forecast$/, H.studyForecast],
+  ["GET", /^studies\/([^/]+)\/money$/, H.studyMoneyView, ["id"]],
   ["POST", /^groups$/, H.createGroup], ["PUT", /^groups\/([^/]+)$/, H.updateGroup], ["DELETE", /^groups\/([^/]+)$/, H.deleteGroup],
   ["POST", /^studies$/, H.createStudy], ["PUT", /^studies\/([^/]+)$/, H.updateStudy], ["DELETE", /^studies\/([^/]+)$/, H.deleteStudy],
   ["GET", /^studies\/([^/]+)\/applications$/, H.studyApplicants],

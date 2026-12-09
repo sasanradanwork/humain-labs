@@ -191,49 +191,70 @@ test("researcher accounts can't apply to studies", async () => {
   assert.match(r.json.error, /Researcher accounts can't apply/);
 });
 
-test("a study budget has to cover the platform fee and every reward", async () => {
+test("a study costs what its places cost, with the fee on top", async () => {
   const repo = fresh();
   await verifiedProfile(repo, "u1");
   const base = { title: "Survey", description: "15 min", criteria: "18+", closesAt: soon(3), ...TL() };
   const body = (over) => ({ ...base, ...over });
-  // The budget is required, and so are the numbers it is split into
-  assert.equal((await run(H.createStudy, { repo, principal: user("u1"), body: body({ budget: "" }) })).status, 400);
+
+  // Places and the reward are still required — they are what the study commits to.
   assert.equal((await run(H.createStudy, { repo, principal: user("u1"), body: body({ participantsWanted: 0 }) })).status, 400);
   assert.equal((await run(H.createStudy, { repo, principal: user("u1"), body: body({ rewardEach: 0 }) })).status, 400);
-  // Fractions of a penny are refused rather than rounded away
+  // Fractions of a penny are refused rather than rounded away.
   assert.equal((await run(H.createStudy, { repo, principal: user("u1"), body: body({ rewardEach: 20.005 }) })).status, 400);
-  // £100 leaves £80 after the fee, so 5 x £20 does not fit but 4 x £20 does
-  assert.equal((await run(H.createStudy, { repo, principal: user("u1"), body: body({ budget: 100, participantsWanted: 5, rewardEach: 20 }) })).status, 400);
-  const ok200 = await run(H.createStudy, { repo, principal: user("u1"), body: body({ budget: 100, participantsWanted: 4, rewardEach: 20 }) });
-  assert.equal(ok200.status, 201);
-  assert.equal(ok200.json.budget, 100);
-  // Participants are told the reward and the number of places, but not the researcher's total budget
-  const pub = (await H.publicData({ repo })).json.studies.find((x) => x.id === ok200.json.id);
+
+  // The budget is no longer asked for: 5 places at £20 is £100 of rewards and £20 of
+  // fee. A researcher who says what they want is told what it comes to, rather than
+  // being asked for a total and told it does not fit.
+  const made = await run(H.createStudy, { repo, principal: user("u1"), body: body({ budget: 1, participantsWanted: 5, rewardEach: 20 }) });
+  assert.equal(made.status, 201);
+  assert.equal(made.json.budget, 120, "the budget is worked out, not taken from what was sent");
+
+  // Participants are told the reward and the number of places, never the total.
+  const pub = (await H.publicData({ repo })).json.studies.find((x) => x.id === made.json.id);
   assert.equal(pub.rewardEach, 20);
-  assert.equal(pub.participantsWanted, 4);
+  assert.equal(pub.participantsWanted, 5);
   assert.ok(!("budget" in pub));
 });
 
-test("the end date and the money are fixed once a study is posted", async () => {
+test("what a posted study may still change, and what it may not", async () => {
   const repo = fresh();
   await verifiedProfile(repo, "u1");
+  await participant(repo, "p1");
   const base = { title: "Survey", description: "15 min", criteria: "18+", closesAt: soon(3), ...TL() };
-  const s = (await run(H.createStudy, { repo, principal: user("u1"), body: base })).status === 201
-    ? (await repo.all("studies")).find((x) => x.title === "Survey")
-    : null;
-  assert.ok(s);
+  const s = (await run(H.createStudy, { repo, principal: user("u1"), body: base })).json;
   const edit = (over) => run(H.updateStudy, { repo, principal: user("u1"), params: { id: s.id }, body: { ...base, ...over } });
+
+  // A promise is a promise: the reward somebody applied for, and the dates they
+  // planned around.
   assert.equal((await edit({ endDate: soon(90) })).status, 400);
   assert.equal((await edit({ validationEnd: soon(80) })).status, 400);
-  assert.equal((await edit({ budget: 900 })).status, 400);
   assert.equal((await edit({ rewardEach: 5 })).status, 400);
-  assert.equal((await edit({ participantsWanted: 3 })).status, 400);
-  // Everything else about the study still changes, and the fixed values survive the edit
+
+  // Places are not a promise. Nothing has been paid for them, so opening more costs
+  // nothing until somebody takes one — and a study recruiting well should not need
+  // to be posted again.
+  const more = await edit({ participantsWanted: 40 });
+  assert.equal(more.status, 200);
+  assert.equal(more.json.participantsWanted, 40);
+  assert.equal(more.json.budget, 40 * 20 * 1.2, "the total follows the places");
+
+  // Closing places again is fine while nobody has taken them.
+  assert.equal((await edit({ participantsWanted: 3 })).status, 200);
+
+  // But not once somebody is in the middle of the study on the strength of one.
+  const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(s.id) })).json;
+  for (let i = 0; i < 2; i++) await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id } });
+  const shrink = await edit({ participantsWanted: 0 });
+  assert.equal(shrink.status, 400);
+  assert.match(shrink.json.error, /already started/);
+
+  // Everything else about the study still changes, and the fixed values survive.
   const saved = await edit({ title: "Survey, revised", experimentStart: soon(16) });
   assert.equal(saved.status, 200);
   assert.equal(saved.json.title, "Survey, revised");
   assert.equal(saved.json.endDate, s.endDate);
-  assert.equal(saved.json.budget, s.budget);
+  assert.equal(saved.json.rewardEach, s.rewardEach);
 });
 
 test("studies need a full timeline in order", async () => {
@@ -2459,4 +2480,112 @@ test("the web and API copies of the screening rules agree", async () => {
     const e = api.normalizeEligibility(r, countries);
     for (const p of folk) assert.deepEqual(plain(ctx.__out.match(p, e)), plain(api.matchParticipant(p, e)));
   }
+});
+
+test("money follows the stages: held when the experiment starts, earned when it is done", async () => {
+  const repo = fresh();
+  await verifiedProfile(repo, "u1");
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 2, rewardEach: 20 },
+  })).json;
+  const books = () => run(H.studyMoneyView, { repo, principal: user("u1"), params: { id: study.id } });
+
+  // Nothing is paid up front. A study that has recruited nobody has spent nothing,
+  // however many places it is offering.
+  const start = await books();
+  assert.equal(start.json.spent, 0);
+  assert.equal(start.json.plan.total, 48, "2 places at £20 is £40 of rewards and £8 of fee");
+  assert.equal(start.json.placesLeft, 2);
+
+  const join = async (id) => {
+    await participant(repo, id);
+    return (await run(H.apply, { repo, principal: user(id), body: applyBody(study.id) })).json;
+  };
+  const step = (a) => run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id } });
+
+  // Confirming eligibility costs nothing — they can still be turned away at this point.
+  const a = await join("p1");
+  await step(a);
+  assert.equal((await books()).json.spent, 0, "eligibility is not a commitment");
+
+  // Starting the experiment is. From here they cannot be rejected, so the reward and
+  // its fee are taken and set aside.
+  await step(a);
+  const held = await books();
+  assert.equal(held.json.committed, 20);
+  assert.equal(held.json.fee, 4);
+  assert.equal(held.json.spent, 24);
+  assert.equal(held.json.released, 0, "set aside is not the same as earned");
+  assert.equal(held.json.placesLeft, 1);
+
+  // Validation is not a payment either; completing is.
+  await step(a);
+  assert.equal((await books()).json.released, 0);
+  await step(a);
+  const done = await books();
+  assert.equal(done.json.released, 20);
+  assert.equal(done.json.owing, 20, "earned, and not yet sent anywhere");
+  assert.equal(done.json.paid, 0);
+
+  // A place that cannot be paid for is not a place: the second fills the study, the
+  // third is turned away rather than quietly overspending.
+  const b = await join("p2");
+  await step(b);
+  await step(b);
+  assert.equal((await books()).json.placesLeft, 0);
+  const c = await join("p3");
+  await step(c);
+  const over = await step(c);
+  assert.equal(over.status, 409);
+  assert.match(over.json.error, /places on this study are taken/);
+
+  // The book is a list of what happened, not a number someone overwrote.
+  const entries = (await books()).json.entries;
+  assert.equal(entries.filter((e) => e.kind === "held").length, 2);
+  assert.equal(entries.filter((e) => e.kind === "released").length, 1);
+  assert.ok(entries.every((e) => e.note), "every entry says why it is there");
+
+  // It is the researcher's own spending and nobody else's business.
+  await verifiedProfile(repo, "u2", { handle: "other", email: "other@example.com" });
+  assert.equal((await run(H.studyMoneyView, { repo, principal: user("u2"), params: { id: study.id } })).status, 403);
+  assert.equal((await run(H.studyMoneyView, { repo, principal: user("p1"), params: { id: study.id } })).status, 403);
+});
+
+test("the web and API copies of the money rules agree", async () => {
+  const vm = require("node:vm");
+  const src = fs
+    .readFileSync(path.join(__dirname, "../../web/src/lib/money.js"), "utf8")
+    .replace(/export (const|function)/g, "$1");
+  const ctx = {};
+  vm.runInNewContext(src + ";__out = { fee: feeBreakdown, book: studyMoney, entry, rate: PLATFORM_FEE_RATE };", ctx);
+  const api = require("../src/lib/money");
+  const plain = (o) => JSON.parse(JSON.stringify(o));
+
+  // Both copies work out what a study costs, and the preview shows a researcher the
+  // figure before the server charges it. If they disagree, somebody is quoted one
+  // price and billed another. When this fails one file was changed and the other was
+  // not — copy one over the other, keeping the first lines of each.
+  assert.equal(ctx.__out.rate, api.PLATFORM_FEE_RATE);
+  for (const [places, reward] of [[0, 0], [1, 0.01], [20, 20], [100, 8], [3, 7.77], [10000, 0.5]])
+    assert.deepEqual(plain(ctx.__out.fee(places, reward)), plain(api.feeBreakdown(places, reward)), `${places} x ${reward}`);
+
+  const each = api.pence(8);
+  const book = [
+    api.entry({ kind: "held", studyId: "s", applicationId: "a", reward: each, fee: Math.round(each * 0.2) }),
+    api.entry({ kind: "held", studyId: "s", applicationId: "b", reward: each, fee: Math.round(each * 0.2) }),
+    api.entry({ kind: "returned", studyId: "s", applicationId: "b", reward: each, fee: Math.round(each * 0.2) }),
+    api.entry({ kind: "released", studyId: "s", applicationId: "a", reward: each }),
+    api.entry({ kind: "paid", studyId: "s", applicationId: "a", reward: each }),
+  ];
+  for (const study of [{ participantsWanted: 100, rewardEach: 8 }, { participantsWanted: 1, rewardEach: 8 }, {}])
+    assert.deepEqual(plain(ctx.__out.book(book, study)), plain(api.studyMoney(book, study)));
+
+  // A place given up frees the money again, and a place is counted once however many
+  // entries mention it.
+  const after = api.studyMoney(book, { participantsWanted: 100, rewardEach: 8 });
+  assert.equal(after.taken, 1);
+  assert.equal(after.committed, 8);
+  assert.equal(after.paid, 8);
+  assert.equal(after.owing, 0, "earned and sent, so nothing is outstanding");
 });

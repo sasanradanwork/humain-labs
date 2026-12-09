@@ -197,13 +197,13 @@ const WAYS = {
 const FLOW_STEPS = [
   {
     t: "Researcher funds the study",
-    d: "The researcher pays the study budget to HumAIn Labs before the study opens.",
+    d: "The researcher is charged for a place the moment somebody starts the study, not before. Places nobody takes are never charged for.",
     c: "var(--blue)", tint: "var(--blue-tint)",
     icon: <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></>,
   },
   {
     t: "We hold the funds",
-    d: "The money stays with us until the study is complete. It is not released early.",
+    d: "From that moment the reward is held with us and the researcher cannot take it back — not even if they change their mind about the person.",
     c: "var(--t1f)", tint: "var(--t1b)",
     icon: <><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></>,
   },
@@ -410,8 +410,8 @@ function Money() {
           How the money moves
         </h2>
         <p className="soft" style={{ marginTop: 6, maxWidth: "62ch" }}>
-          The researcher funds the study up front. We hold the money and pay each participant once
-          they complete it.
+          A study is charged as each place is taken, not up front. The moment somebody starts, their
+          reward is held and cannot be taken back — not even by the researcher.
         </p>
         <MoneyFlow />
         <div className="rating-note">
@@ -1015,7 +1015,7 @@ const FAQ = [
     items: [
       {
         q: "How much does HumAIn Labs keep?",
-        a: `${FEE_PERCENT} of a study's budget. It comes out of what the researcher pays in, not out of a participant's reward \u2014 the figure a study advertises is the figure that reaches the person who did the work. The split is shown on the study form before a researcher commits to anything.`,
+        a: `${FEE_PERCENT} on top of what participants are paid, and the researcher pays it. The figure a study advertises is the figure that reaches the person who did the work \u2014 nothing is taken out of a reward. A study is charged per place as each one is taken, not up front, so a study that doesn't fill is never charged for the places nobody took. The total is shown on the study form before a researcher commits to anything.`,
       },
       {
         q: "What happens if a study is cancelled, or never fills?",

@@ -3,7 +3,9 @@
  * Data access. Every container except "applications" is partitioned on /id;
  * applications are partitioned on /studyId so a study's applicants sit together.
  */
-const PARTITION = { researchers: "id", participants: "id", groups: "id", studies: "id", applications: "studyId", uptime: "id", votes: "id", standings: "id", photos: "id", accounts: "id" };
+// The ledger is partitioned by study, because every question asked of it — what has
+// this study committed, what does it still owe — is a question about one study.
+const PARTITION = { researchers: "id", participants: "id", groups: "id", studies: "id", applications: "studyId", ledger: "studyId", uptime: "id", votes: "id", standings: "id", photos: "id", accounts: "id" };
 const QUERYABLE = new Set(["id", "userId", "researcherId", "studyId", "ownerId", "handle", "groupId", "publicId"]);
 const strip = (d) => { if (!d) return d; const { _rid, _self, _etag, _attachments, _ts, ...rest } = d; return rest; };
 
