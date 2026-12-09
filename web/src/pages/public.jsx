@@ -502,8 +502,6 @@ export function Studies({ filters, setFilters, onApply, onNewStudy, onVerify }) 
   return (
     <>
       <PageHero
-        image="/img/studies-hero.webp"
-        alt="A soft gradient of deep blue and red"
         art="studies"
         title="Take part in research that matters"
         lede="Researchers post a short call here. Find one that fits, apply with the basics, and they'll get in touch directly."
@@ -1048,12 +1046,17 @@ const FAQ = [
  * of padding above `main` so the picture meets the header.
  */
 export function PageHero({ image, alt, title, lede, art, children }) {
+  // A band with a drawing builds its own background out of the site's own colours
+  // rather than carrying a photograph, so there is nothing for a reader to be told
+  // about and nothing to load.
+  const shot = !art && image;
   return (
     <section
       className={`page-hero${art ? " page-hero-art" : ""}`}
-      style={{ backgroundImage: `url(${image})` }}
-      role="img"
-      aria-label={alt}
+      data-art={art || undefined}
+      style={shot ? { backgroundImage: `url(${image})` } : undefined}
+      role={shot ? "img" : undefined}
+      aria-label={shot ? alt : undefined}
     >
       <div className="page-hero-in">
         <h1>{title}</h1>

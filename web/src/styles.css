@@ -2256,6 +2256,30 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
    whatever the lede runs to, the words ranged left against the picture, and a
    drawing of what the page lists on the right. The lede can be two lines on one
    page and four on another; the band stays put either way. */
+/* The three directory bands are built rather than photographed. They open on the
+   same night the home page does — the header's navy at the very top, falling away
+   to near-black — so moving between the four feels like staying in one place. Each
+   page is told apart by a single bloom of its own colour behind the drawing, and
+   those colours are the site's own tones rather than anything brought in. */
+.page-hero-art{--tone:#93A5FF;
+  background:
+    /* the light the drawing sits in */
+    radial-gradient(54% 78% at 74% 44%, color-mix(in oklab, var(--tone) var(--tone-at,32%), transparent), transparent 66%),
+    /* a colder second light from below left, so the field is not symmetrical */
+    radial-gradient(74% 96% at 6% 112%, rgba(147,165,255,.17), transparent 62%),
+    linear-gradient(to bottom, var(--navy) 0, #080D1C 34%, #050813 100%)}
+.page-hero-art[data-art="studies"]{--tone-at:48%}
+.page-hero-art[data-art="researchers"]{--tone:#B9A4F2}
+.page-hero-art[data-art="groups"]{--tone:#6CCFC6}
+/* The wash over the top exists to hold text on a photograph. There is no
+   photograph here, and the gradient already meets the header. */
+.page-hero-art::after{background:none}
+/* A little grain, which is what keeps a band this large and this dark from
+   banding into stripes on an ordinary screen. */
+.page-hero-art::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  opacity:.4;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E")}
+
 .page-hero-art{display:grid;align-content:center;align-items:center;
   grid-template-columns:minmax(0,1fr) clamp(300px,40%,470px);
   gap:40px;box-sizing:border-box;min-height:440px;text-align:left;
@@ -2281,9 +2305,11 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
    belongs to the band rather than sitting on top of it: the quieter one draws the
    structure, the brighter one marks what is being measured and is what lights up.
    They are fixed rather than themed, because the band is a dark picture either way. */
-.hero-art-studies{--art-1:#A9B6FF;--art-2:#FF7E9B}      /* the blue and the crimson */
-.hero-art-researchers{--art-1:#BCA3FF;--art-2:#5FD3D8}  /* the violet and the teal */
-.hero-art-groups{--art-1:#7FE0A4;--art-2:#6FC6EC}       /* the green and the blue */
+/* The drawing is structured in the band's own colour, and the one thing being
+   measured — a study under the glass, a verified researcher, a person two groups
+   share — is gold on every page. So the three read as one set, and gold always
+   means the same thing. */
+.hero-art{--art-1:var(--tone,#93A5FF);--art-2:#E9C46A}
 
 .hero-art .dr{stroke:var(--art-1);stroke-width:1.15;opacity:.44;
   stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;
@@ -2327,7 +2353,6 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .hero-art [data-on] .body{opacity:.95}
 .hero-art [data-on] .core{opacity:1}
 .hero-art [data-on] .pop,.hero-art [data-on] .mark{opacity:1}
-.hero-art [data-on] .face{opacity:1}
 .hero-art .shared[data-on]{opacity:1;r:7}
 @keyframes hero-pop{to{opacity:.88}}
 @media (prefers-reduced-motion:reduce){

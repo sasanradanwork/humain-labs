@@ -48,8 +48,6 @@ export function Researchers({ filters, setFilters }) {
   return (
     <>
       <PageHero
-        image="/img/researchers-hero.webp"
-        alt="A soft gradient of violet, deep blue and teal"
         art="researchers"
         title="Researchers"
         lede={
@@ -132,8 +130,6 @@ export function Groups({ filters, setFilters }) {
   return (
     <>
       <PageHero
-        image="/img/groups-hero.webp"
-        alt="A soft gradient of green, blue and teal"
         art="groups"
         title="Research groups"
         lede="Labs and research groups. Open one to see who's in it, what they've published, and whether they're looking for people."

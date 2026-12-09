@@ -348,7 +348,6 @@ function Person({ it }) {
         d={`M${-n(20)} 0a${n(20)} ${n(26)} 0 0 1 ${n(40)} 0`}
       />
       <circle className="dr head-o" pathLength="1" style={{ "--d": d }} cx="0" cy={-n(38)} r={n(11)} />
-      <circle className="pop face" style={{ "--d": d }} cx="0" cy={-n(38)} r={n(5.2)} />
       {it.tick && (
         <path
           className="dr mark"
