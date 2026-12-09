@@ -4,6 +4,8 @@ const { startStripeCheck } = require("./idcheck");
 const crypto = require("node:crypto");
 const V = require("./validate");
 const { feeBreakdown, gbp } = require("./money");
+const { forecast } = require("./forecast");
+const EL = require("./eligibility");
 const { trendFor } = require("./trending");
 const { newGroupId, newResearcherId } = require("./ids");
 const { scoreFor, yearsBack } = require("./ranking");
@@ -939,6 +941,9 @@ async function normalizeStudy(repo, me, b) {
     compensation: V.str(b.compensation, "Reward", { max: 120 }),
     description: V.str(b.description, "What's involved", { required: true, max: 2000 }),
     criteria: V.str(b.criteria, "Who can take part", { required: true, max: 400 }),
+    // The same thing again in fields, so it can be counted and acted on. The prose
+    // above stays, because it carries what no list can.
+    eligibility: EL.normalizeEligibility(b.eligibility, COUNTRY_NAMES),
     groupId: V.str(b.groupId, "Group", { max: 64 }),
     // One of ours or nothing. The card draws whatever this names, so an id we do not
     // recognise is dropped rather than stored and drawn later.
@@ -965,6 +970,44 @@ async function normalizeStudy(repo, me, b) {
   }
   return { ...s, researcherId: me.id, researcherName: me.name, researcherEmail: me.email, institution: me.institution };
 }
+/**
+ * What this study could expect to recruit, answered while it is still being written.
+ *
+ * It reads every participant to count them and returns nothing but totals: a
+ * researcher learns how many people could apply, never who they are. A POST because
+ * the answer is computed from a form that is still being filled in, not addressed by
+ * a URL — and because the question carries more than the one query parameter the
+ * hosts pass through.
+ */
+async function studyForecast({ repo, principal, body }) {
+  const me = await needResearcher(repo, principal);
+  const b = body || {};
+  const [participants, studies, applications] = await Promise.all([
+    repo.all("participants"),
+    repo.all("studies"),
+    repo.all("applications"),
+  ]);
+  return ok(
+    forecast({
+      want: b.participantsWanted,
+      field: V.choice(b.field, "Field", FIELDS) || me.field,
+      country: V.choice(b.country, "Country", COUNTRY_NAMES) || me.country,
+      format: V.oneOf(b.format, "Format", V.FORMATS, "Online"),
+      eligibility: EL.normalizeEligibility(b.eligibility, COUNTRY_NAMES),
+      // Applying needs a confirmed address and a verified identity, so anybody
+      // without both is not a prospect however well they fit the study. The rest is
+      // what the criteria are measured against — counted, never listed.
+      participants: participants.map((p) => ({
+        ready: emailConfirmed(p) && !!p.idVerified,
+        age: p.age, country: p.country, languages: p.languages,
+        employment: p.employment, education: p.education, sex: p.sex,
+      })),
+      studies: studies.map((s) => ({ id: s.id, field: s.field, participantsWanted: s.participantsWanted })),
+      applications: applications.map((a) => ({ studyId: a.studyId })),
+    })
+  );
+}
+
 async function createStudy({ repo, principal, body, screen }) {
   const me = await needResearcher(repo, principal);
   if (!me.verified) throw new HttpError(403, "Verify your institution email before posting a study. Participants only see studies from verified researchers.");
@@ -1197,6 +1240,11 @@ async function apply({ repo, principal, body }) {
   if (!profile) throw new HttpError(412, "Set up your participant profile first. You only do this once, then you can apply to any study.");
   if (!emailConfirmed(profile)) throw new HttpError(403, "Confirm your email address before you apply. You can send the code from your details page.");
   if (!profile.idVerified) throw new HttpError(403, ID_REQUIRED);
+  // The study's own criteria. Somebody who has not filled in what it screens on is
+  // told what to add rather than simply refused, because that is a profile they can
+  // fix in a minute — and the same wording serves both cases.
+  const fit = EL.matchParticipant(profile, study.eligibility);
+  if (fit.verdict !== "yes") throw new HttpError(403, fit.why);
   const mine = await repo.where("applications", "userId", principal.userId);
   if (mine.some((a) => a.studyId === studyId)) throw new HttpError(409, "You've already applied to this study.");
   const doc = {
@@ -1232,6 +1280,13 @@ async function putParticipant({ repo, principal, body }) {
     email: V.email(b.email, "Email", { required: true }),
     age: V.int(b.age, "Age", { min: 16, max: 120, required: true }),
     country: V.choice(b.country, "Country", COUNTRY_NAMES, { required: true }),
+    // What studies screen on. All optional: a blank answer means we do not know,
+    // which is treated differently from not qualifying, and "Prefer not to say" is
+    // an answer we keep and honour rather than a blank.
+    languages: EL.normalizeEligibility({ languages: b.languages }).languages,
+    employment: V.oneOf(b.employment, "Employment", EL.EMPLOYMENT, "") || "",
+    education: V.oneOf(b.education, "Education", EL.EDUCATION, "") || "",
+    sex: V.oneOf(b.sex, "Sex", EL.SEX, "") || "",
     createdAt: existing?.createdAt || today(),
     updatedAt: today(),
   };
@@ -1809,7 +1864,7 @@ async function contactSend({ body, mailer, now = Date.now() }) {
 }
 
 module.exports = {
-  contactSend,
+  contactSend, studyForecast,
   idStart, identityEvent,
   publicData, network, me, verifyStart, verifyConfirm, fetchScholar, rorSearch, putProfile, createGroup, updateGroup, deleteGroup,
   createStudy, updateStudy, deleteStudy, studyApplicants, apply, myApplications, canEditGroup,

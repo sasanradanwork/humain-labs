@@ -7,17 +7,18 @@ import { GroupCard, ResearcherCard, Toolbar, groupHref, researcherHref, lookingF
 import { AUTH, S, appCount, byId, canEditGroup, groupStudies, groupsOf, memberResearchers, role, setIntent } from "../lib/store.js";
 import { DAY_MS, fmtDate, FORMATS, gidKey, isOpen, makeHandle, matches, normCountry, OPENING_TYPES, plural, ROLE_SUGGESTIONS, sortName, today, uniq } from "../lib/util.js";
 import { Field, Form, SubmitButton, navigate, replaceRoute, useUI } from "../lib/ui.jsx";
-import { AuthorNames, ChoiceField, CountryField, CoverSearch, GroupSearch, InstitutionField, PersonSearch } from "../components/fields.jsx";
+import { AuthorNames, ChoiceField, CountryField, CoverSearch, GroupSearch, InstitutionField, MultiPick, PersonSearch } from "../components/fields.jsx";
 import { ChangePassword } from "../components/account.jsx";
 import { HlgBadge } from "../components/hlg.jsx";
 import { Repeater, YearSpan } from "../components/repeater.jsx";
 import { cleanDoi } from "../lib/doi.js";
 import { listsAuthor, wrongAuthorMessage } from "../lib/authors.js";
 import { IdCheckPanel } from "../components/idcheck.jsx";
-import { DISCIPLINES, EVENT_TYPES, FIELDS, POSITIONS } from "../lib/lists.js";
+import { COUNTRY_NAMES, DISCIPLINES, EVENT_TYPES, FIELDS, POSITIONS } from "../lib/lists.js";
 import { namesFromHarvard } from "../lib/harvard.js";
 import { PageHero, ResearcherGate, isVisible } from "./public.jsx";
 import { FEE_PERCENT, feeBreakdown, gbp } from "../lib/money.js";
+import { EDUCATION, EMPLOYMENT, LANGUAGES, SEX, normalizeEligibility } from "../lib/eligibility.js";
 
 export function groupByRef(ref) {
   if (!ref) return null;
@@ -458,6 +459,149 @@ function LockedDate({ label, value }) {
   );
 }
 
+/**
+ * What this study is likely to recruit, said before it is published rather than
+ * discovered afterwards.
+ *
+ * A researcher who posts knowing the pool is thirty and gets thirty has had a good
+ * experience; one who assumed a hundred and got thirty has been let down, with the
+ * same outcome. So this says what is known and admits what isn't — with few enough
+ * studies behind it there is no rate worth quoting, and it says that instead of
+ * inventing one.
+ *
+ * Field, country and format live in the form as plain selects, so they are read from
+ * the form itself and watched for changes, the same way the picture search does.
+ */
+function ReachPreview({ participantsWanted }) {
+  const { backend } = useUI();
+  const box = useRef(null);
+  const [where, setWhere] = useState({ field: "", country: "", format: "Online", eligibility: null });
+  const [out, setOut] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const form = box.current && box.current.closest("form");
+    if (!form) return;
+    const read = () => {
+      const get = (n) => (form.querySelector(`[name="${n}"]`) || {}).value || "";
+      // The screening fields can hold several answers each, so every input under the
+      // name counts, not just the first.
+      const all = (n) => [...form.querySelectorAll(`[name="${n}"]`)].map((el) => el.value).filter(Boolean);
+      setWhere({
+        field: get("field"),
+        country: get("country"),
+        format: get("format") || "Online",
+        eligibility: {
+          ageMin: get("ageMin"), ageMax: get("ageMax"),
+          countries: all("countries"), languages: all("languages"),
+          employment: all("employment"), education: all("education"), sex: all("sex"),
+        },
+      });
+    };
+    read();
+    form.addEventListener("change", read);
+    form.addEventListener("input", read);
+    return () => {
+      form.removeEventListener("change", read);
+      form.removeEventListener("input", read);
+    };
+  }, []);
+
+  const want = Number(participantsWanted) || 0;
+  useEffect(() => {
+    if (!want) return setOut(null);
+    // Typing a number should not fire a request per keystroke.
+    let live = true;
+    const t = setTimeout(async () => {
+      try {
+        const r = await backend.studyForecast({ participantsWanted: want, ...where });
+        if (live) {
+          setOut(r);
+          setFailed(false);
+        }
+      } catch {
+        // A forecast is a courtesy. If it cannot be worked out, the form still works.
+        if (live) setFailed(true);
+      }
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [want, where.field, where.country, where.format, JSON.stringify(where.eligibility), backend]);
+
+  if (!want || failed) return <div ref={box} hidden />;
+  return (
+    <div className="reach" ref={box} aria-live="polite">
+      {!out ? (
+        <p className="reach-lede">Working out what you could expect…</p>
+      ) : (
+        <>
+          <p className="reach-lede">
+            {out.screened ? (
+              <>
+                <b>{out.fit}</b> of the <b>{out.ready}</b> people who could apply today match what you're
+                screening for.
+              </>
+            ) : (
+              <>
+                <b>{out.ready}</b> {out.ready === 1 ? "person could" : "people could"} apply today
+                {out.here !== out.ready && where.country ? (
+                  <>
+                    , <b>{out.here}</b> of them in {where.country}
+                  </>
+                ) : null}
+                .
+              </>
+            )}
+          </p>
+          {/* Unanswered is not unsuitable, and the two call for opposite fixes: loosen
+              the criteria, or wait for profiles to fill in. */}
+          {out.screened && out.unanswered > 0 && (
+            <p className="reach-note">
+              Another <b>{out.unanswered}</b> haven't filled in what you're screening on, so they can't be
+              matched either way. {out.unfit > 0 ? `${out.unfit} don't match.` : ""}
+            </p>
+          )}
+          {out.short && (
+            <p className="reach-warn">
+              You're asking for {out.asked}, so this study can't fill as it stands. Ask for fewer, or
+              expect to run it longer while the pool grows.
+            </p>
+          )}
+          {out.likely !== null ? (
+            <p className="reach-note">
+              Studies {out.sameField && where.field ? `in ${where.field.toLowerCase()}` : "here"} have filled about{" "}
+              <b>{Math.round(out.fillRate * 100)}%</b> of the places they asked for
+              {/* Rounding a small study against a low rate lands on zero, and "around
+                  0 people" tells a researcher nothing. Say what it means instead. */}
+              {out.likely === 0 ? (
+                <>, which on that history wouldn't fill yours at all</>
+              ) : (
+                <>
+                  , which would be around <b>{out.likely}</b> {out.likely === 1 ? "person" : "people"} for yours
+                </>
+              )}
+              . Based on {out.basis} {out.basis === 1 ? "study" : "studies"}, so treat it loosely.
+            </p>
+          ) : (
+            <p className="reach-note">
+              There aren't enough finished studies yet to say how fully one like this tends to fill, so
+              there's no rate to go on — only the number above.
+            </p>
+          )}
+          {out.distanceMatters && (
+            <p className="reach-note">
+              {out.elsewhere} of them are outside {where.country}, which matters for a study somebody has
+              to turn up to.
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 // What the researcher pays and where it goes, worked out as they type.
 function CostPreview({ budget, participantsWanted, rewardEach }) {
   const split = feeBreakdown(budget, participantsWanted, rewardEach);
@@ -550,6 +694,9 @@ export function StudyEditor({ route, onDelete }) {
     );
 
   const s = existing || { field: me.field, country: me.country, format: "Online" };
+  // Cleaned before it reaches the fields, so an older study with no criteria shows
+  // empty boxes rather than undefined ones.
+  const e = normalizeEligibility(s.eligibility, COUNTRY_NAMES);
   const mine = groupsOf(me.id);
   const maxDate = new Date(Date.now() + 365 * DAY_MS).toISOString().slice(0, 10);
   // Dates and money participants depend on are fixed once the study is posted.
@@ -574,7 +721,13 @@ export function StudyEditor({ route, onDelete }) {
         </p>
         <Form
           onSubmit={async (d) => {
-            const saved = await backend.saveStudy(d, existing?.id);
+            // The screening fields are flat in the form, as form fields have to be.
+            // They travel as one object, which is how the study holds them.
+            const { ageMin, ageMax, countries, languages, employment, education, sex, ...rest } = d;
+            const saved = await backend.saveStudy(
+              { ...rest, eligibility: { ageMin, ageMax, countries, languages, employment, education, sex } },
+              existing?.id
+            );
             toast(existing ? "Study saved." : "Study published.");
             navigate(`#/studies/${encodeURIComponent(saved?.id || existing?.id || "")}`);
           }}
@@ -689,6 +842,7 @@ export function StudyEditor({ route, onDelete }) {
                     </Field>
                   </div>
                   <CostPreview {...money} />
+                  <ReachPreview participantsWanted={money.participantsWanted} />
                 </>
               )}
             </fieldset>
@@ -742,6 +896,61 @@ export function StudyEditor({ route, onDelete }) {
               <input name="criteria" required maxLength="400" defaultValue={s.criteria || ""} placeholder="e.g. 18+, living in the UK" />
             </Field>
           </div>
+
+          {/* The same thing again, in fields. The sentence above carries what no list
+              can; this is the part that can be counted and enforced, so it decides
+              who may apply — and what the forecast is worked out against. */}
+          <fieldset className="elig">
+            <legend>Screening</legend>
+            <p className="hint">
+              Everything here is optional, and anything you leave empty is not screened on. What you
+              do set is enforced: someone who doesn't match can't apply, and is told which criterion
+              they missed. Someone who hasn't filled that in on their profile can't apply either, so
+              the more you screen on, the smaller the pool.
+            </p>
+            <div className="row2">
+              <Field label="Youngest age">
+                <input name="ageMin" type="number" min="16" max="120" defaultValue={e.ageMin ?? ""} placeholder="Any" />
+              </Field>
+              <Field label="Oldest age">
+                <input name="ageMax" type="number" min="16" max="120" defaultValue={e.ageMax ?? ""} placeholder="Any" />
+              </Field>
+            </div>
+            <div className="stack">
+              <MultiPick
+                label="Countries"
+                name="countries"
+                options={COUNTRY_NAMES}
+                search
+                placeholder="Type to search, or leave empty for anywhere"
+                defaultValue={e.countries}
+                hint={<div className="counter" style={{ textAlign: "left" }}>Leave empty to take part from anywhere.</div>}
+              />
+              <MultiPick
+                label="Languages"
+                name="languages"
+                options={LANGUAGES}
+                search
+                placeholder="Type to search, e.g. English"
+                defaultValue={e.languages}
+                hint={<div className="counter" style={{ textAlign: "left" }}>Any one of these is enough.</div>}
+              />
+              <MultiPick label="Employment" name="employment" options={EMPLOYMENT} defaultValue={e.employment} />
+              <MultiPick label="Highest qualification" name="education" options={EDUCATION} defaultValue={e.education} />
+              <MultiPick
+                label="Sex"
+                name="sex"
+                options={SEX.filter((o) => o !== "Prefer not to say")}
+                defaultValue={e.sex}
+                hint={
+                  <div className="counter" style={{ textAlign: "left" }}>
+                    Only set this if the study genuinely needs a balanced or single-sex sample. People who
+                    chose not to say can't be matched on it, so setting it leaves them out.
+                  </div>
+                }
+              />
+            </div>
+          </fieldset>
           <div className="actions">
             <SubmitButton className="btn btn-solid">{existing ? "Save changes" : "Publish study"}</SubmitButton>
             <a className="btn" href={back}>

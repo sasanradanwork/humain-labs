@@ -105,7 +105,14 @@ export function Form({ onSubmit, children, className, id }) {
     e.preventDefault();
     const form = e.target;
     if (!form.checkValidity()) return form.reportValidity();
-    const data = Object.fromEntries(new FormData(form));
+    // Object.fromEntries keeps only the last value when a name repeats, which
+    // silently throws away everything but one answer from a field that can hold
+    // several. Repeated names are collected into a list instead.
+    const data = {};
+    for (const [k, v] of new FormData(form)) {
+      if (k in data) data[k] = Array.isArray(data[k]) ? [...data[k], v] : [data[k], v];
+      else data[k] = v;
+    }
     Object.keys(data).forEach((k) => typeof data[k] === "string" && (data[k] = data[k].trim()));
     setBusy(true);
     try {

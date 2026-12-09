@@ -1,6 +1,7 @@
 // Participant details: set up once after registering, then used for every application.
 import { useState } from "react";
-import { ChoiceField, CountryField } from "../components/fields.jsx";
+import { ChoiceField, CountryField, MultiPick } from "../components/fields.jsx";
+import { EDUCATION, EMPLOYMENT, LANGUAGES, SEX } from "../lib/eligibility.js";
 import { ChangePassword } from "../components/account.jsx";
 import { AUTH } from "../lib/store.js";
 import { plural } from "../lib/util.js";
@@ -91,7 +92,13 @@ export function ParticipantProfile({ onDelete }) {
         <Form
           onSubmit={async (d) => {
             const sameEmail = !!p && p.email.toLowerCase() === d.email.trim().toLowerCase();
-            await backend.saveParticipant({ name: d.name, email: d.email, age: Number(d.age), country: d.country });
+            await backend.saveParticipant({
+              name: d.name, email: d.email, age: Number(d.age), country: d.country,
+              // What studies screen on. Sent as given: a blank answer is a real
+              // answer, and clearing one has to clear it on the record too.
+              languages: d.languages ?? [], employment: d.employment ?? "",
+              education: d.education ?? "", sex: d.sex ?? "",
+            });
             if (sameEmail && confirmed) {
               toast("Details saved.");
               after();
@@ -120,6 +127,62 @@ export function ParticipantProfile({ onDelete }) {
                 </Field>
               </div>
               <CountryField required defaultValue={p?.country} />
+            </div>
+          </div>
+
+          {/* What studies screen on. All optional — but a study that screens on
+              something you have left blank can't tell whether you qualify, so it has
+              to leave you out. Saying so here is kinder than refusing you later. */}
+          <div className="fsec">
+            <h2>What studies can match you on</h2>
+            <p className="hint">
+              All optional. Studies often look for particular people — a language, an age range, a
+              kind of work. Anything you leave blank means we can't tell whether a study that asks
+              for it is a fit, so you won't be offered it.
+            </p>
+            <div className="stack">
+              <MultiPick
+                label="Languages you're fluent in"
+                name="languages"
+                options={LANGUAGES}
+                search
+                placeholder="Type to search, e.g. English"
+                defaultValue={p?.languages || []}
+              />
+              <div className="row2">
+                <Field label="Employment">
+                  <select name="employment" defaultValue={p?.employment || ""}>
+                    <option value="">Rather not say</option>
+                    {EMPLOYMENT.map((o) => (
+                      <option key={o}>{o}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Highest qualification">
+                  <select name="education" defaultValue={p?.education || ""}>
+                    <option value="">Rather not say</option>
+                    {EDUCATION.map((o) => (
+                      <option key={o}>{o}</option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+              <Field
+                label="Sex"
+                hint={
+                  <div className="counter" style={{ textAlign: "left" }}>
+                    Some studies need a balanced sample, which is the only thing this is used for. It
+                    is never shown in the directory, and you can change or clear it whenever you like.
+                  </div>
+                }
+              >
+                <select name="sex" defaultValue={p?.sex || ""}>
+                  <option value="">Rather not say</option>
+                  {SEX.filter((o) => o !== "Prefer not to say").map((o) => (
+                    <option key={o}>{o}</option>
+                  ))}
+                </select>
+              </Field>
             </div>
           </div>
           <div className="actions">

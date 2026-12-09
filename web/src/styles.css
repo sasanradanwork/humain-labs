@@ -2399,6 +2399,40 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 /* The way out of the help page: a short form, for when none of the questions was
    the one you had. The two topics are shown rather than hidden in a dropdown,
    because which one you pick decides who reads it. */
+/* The screening fields on a study. A plain block rather than a panel: it belongs to
+   the form, not beside it. */
+.elig{border:0;padding:0;margin:26px 0 0;min-width:0}
+.elig legend{padding:0;font-size:1.02rem;font-weight:650;letter-spacing:-.01em}
+.elig .hint{margin:7px 0 16px;max-width:66ch}
+.elig .row2{margin-bottom:14px}
+
+/* A field holding several answers. Chosen ones are solid and removable; the rest are
+   there to be picked. */
+.mpick{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.mpick-on,.mpick-off{display:inline-flex;align-items:center;gap:6px;
+  padding:6px 10px;border-radius:999px;font-size:.85rem;line-height:1;
+  border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.mpick-on{border-color:var(--blue);background:var(--blue-tint);font-weight:600}
+.mpick-on button{display:grid;place-items:center;border:0;padding:0;margin:0 -3px 0 0;
+  width:17px;height:17px;border-radius:50%;cursor:pointer;
+  background:none;color:var(--blue)}
+.mpick-on button:hover{background:var(--blue);color:var(--on-blue)}
+.mpick-on svg{width:11px;height:11px}
+.mpick-off{cursor:pointer;color:var(--ink-soft)}
+.mpick-off:hover{border-color:var(--blue);color:var(--ink)}
+.mpick-q{flex:1 1 150px;min-width:150px;padding:6px 10px;font:inherit;font-size:.88rem}
+
+/* What a study is likely to recruit, said before it is published. It sits with the
+   cost panel because the two answer the same question from different sides: what
+   this will take, and what it will get. */
+.reach{margin-top:14px;padding:14px 16px;border-radius:13px;
+  border:1px solid var(--line);background:var(--wash)}
+.reach p{margin:0}
+.reach p + p{margin-top:7px}
+.reach-lede{font-size:.95rem;line-height:1.5}
+.reach-note{font-size:.84rem;line-height:1.55;color:var(--ink-soft)}
+.reach-warn{font-size:.86rem;line-height:1.55;color:var(--amber)}
+
 /* ---- the contact form -------------------------------------------------
    The words on one side and the fields on the other, so the section is one band
    rather than a heading stacked on a panel. The fields are ruled rather than

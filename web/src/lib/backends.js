@@ -9,7 +9,10 @@ import { cleanDoi, lookupDoi as clientLookupDoi } from "./doi.js";
 import { listsAuthor, wrongAuthorMessage, writingNames } from "./authors.js";
 import { checkPassword, hashPassword, passwordMatches } from "./password.js";
 import { harvardAuthors } from "./harvard.js";
+import { COUNTRY_NAMES } from "./lists.js";
 import { isCover } from "./covers.js";
+import { forecast } from "./forecast.js";
+import { matchParticipant, normalizeEligibility } from "./eligibility.js";
 import { feeBreakdown, gbp } from "./money.js";
 import DEMO from "../data/seed.json";
 import { freshen } from "./freshen.js";
@@ -171,6 +174,23 @@ function docBackend(store, kind) {
     /** The preview has no mail server, and hands the code back on the page instead. */
     async features() {
       return { passwords: true, email: false, codesShown: true };
+    },
+    /** The same sums the live site does, over the preview's own data. */
+    async studyForecast(b) {
+      return forecast({
+        want: b.participantsWanted,
+        field: b.field,
+        country: b.country,
+        format: b.format,
+        eligibility: normalizeEligibility(b.eligibility),
+        participants: S.participants.map((p) => ({
+          ready: !!p.emailVerified && !!p.idVerified,
+          age: p.age, country: p.country, languages: p.languages,
+          employment: p.employment, education: p.education, sex: p.sex,
+        })),
+        studies: S.studies.map((x) => ({ id: x.id, field: x.field, participantsWanted: x.participantsWanted })),
+        applications: S.applications.map((a) => ({ studyId: a.studyId })),
+      });
     },
     /** The preview has nowhere to send a message, so it accepts one and says so. */
     async sendContact() {
@@ -344,7 +364,8 @@ function docBackend(store, kind) {
       if (!Number.isInteger(wanted) || wanted < 1) throw new UserError("Participants needed must be a whole number of 1 or more.");
       if (!(reward > 0)) throw new UserError("Reward for each participant is required.");
       // Mirrors the server: one of ours or nothing at all.
-      s = { ...s, cover: isCover(s.cover) ? String(s.cover) : "" };
+      // Mirrors the server for the criteria too: cleaned to the known values.
+      s = { ...s, cover: isCover(s.cover) ? String(s.cover) : "", eligibility: normalizeEligibility(s.eligibility, COUNTRY_NAMES) };
       const split = feeBreakdown(budget, wanted, reward);
       if (split.overspent)
         throw new UserError(
@@ -495,6 +516,10 @@ function docBackend(store, kind) {
       const doc = {
         ...(existing || {}), id: existing?.id || uid(), userId: session.userId,
         name: p.name, email: p.email, age: Number(p.age), country: p.country,
+        // What studies screen on. Blank means we do not know, which is not the same
+        // as not qualifying.
+        languages: normalizeEligibility({ languages: p.languages }).languages,
+        employment: p.employment || "", education: p.education || "", sex: p.sex || "",
         createdAt: existing?.createdAt || today(), updatedAt: today(),
       };
       if (existing && existing.email.toLowerCase() !== String(p.email).toLowerCase()) delete doc.emailVerified;
@@ -622,6 +647,9 @@ function docBackend(store, kind) {
       if (!part.idVerified) throw new UserError("Verify your identity before you apply.");
       const st = S.studies.find((x) => x.id === a.studyId);
       if (!st || !isVisibleHere(st)) throw new UserError("That study isn't open any more.");
+      // The study's own criteria, read the same way the live site reads them.
+      const fit = matchParticipant(part, st.eligibility);
+      if (fit.verdict !== "yes") throw new UserError(fit.why);
       if (S.applications.some((x) => x.studyId === a.studyId && x.userId === session.userId)) throw new UserError("You've already applied to this study.");
       // Details come from the participant profile, so each application keeps the details it was sent with.
       const doc = {
@@ -924,6 +952,9 @@ function azureBackend() {
       } catch (e) {
         return {};
       }
+    },
+    async studyForecast(body) {
+      return api("POST", "studies/forecast", body);
     },
     async sendContact(body) {
       return api("POST", "contact", body);

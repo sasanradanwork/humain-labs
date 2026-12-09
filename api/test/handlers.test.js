@@ -2197,3 +2197,266 @@ test("the contact form: goes to one of our own addresses, once a minute, and nev
   if (had === undefined) delete process.env.DEV_SHOW_CODES;
   else process.env.DEV_SHOW_CODES = had;
 });
+
+test("the recruitment forecast: counts who could apply, is honest about how little it knows, and names nobody", async () => {
+  const { forecast } = require("../src/lib/forecast");
+  // Thirty could apply; ten of them are not in the study's country.
+  const people = [
+    ...Array.from({ length: 20 }, () => ({ country: "United Kingdom", ready: true })),
+    ...Array.from({ length: 10 }, () => ({ country: "Germany", ready: true })),
+    // Signed up but not verified, so they cannot apply however well they fit.
+    ...Array.from({ length: 50 }, () => ({ country: "United Kingdom", ready: false })),
+  ];
+  const here = { participants: people, country: "United Kingdom", field: "Psychology" };
+
+  // With nothing finished, there is no rate to quote and it must not invent one.
+  const cold = forecast({ ...here, want: 100, format: "Online", studies: [], applications: [] });
+  assert.equal(cold.ready, 30, "only verified people are prospects");
+  assert.equal(cold.here, 20);
+  assert.equal(cold.likely, null, "no history must mean no number, not a guess");
+  assert.equal(cold.fillRate, null);
+  assert.equal(cold.short, true, "asking for 100 against a pool of 30 is short");
+  assert.equal(cold.ceiling, 30, "the pool is the ceiling whatever else is true");
+
+  // Two studies is still not enough to be a guide.
+  const made = (n, got) =>
+    Array.from({ length: n }, (_, i) => ({ id: `s${i}`, field: "Psychology", participantsWanted: 10, got: got[i] }));
+  const rows = (ss) => ss.flatMap((s) => Array.from({ length: s.got }, () => ({ studyId: s.id })));
+  const thin = made(2, [10, 10]);
+  assert.equal(forecast({ ...here, want: 10, studies: thin, applications: rows(thin) }).likely, null);
+
+  // Six studies in the field: the median share of places filled, not the mean, so one
+  // runaway study cannot drag it.
+  const six = made(6, [2, 5, 10, 8, 3, 10]); // shares .2 .5 1 .8 .3 1 -> median .65
+  const warm = forecast({ ...here, want: 20, format: "Online", studies: six, applications: rows(six) });
+  assert.equal(warm.fillRate, 0.65);
+  assert.equal(warm.basis, 6);
+  assert.equal(warm.sameField, true, "six in one field is a better guide than the whole site");
+  assert.equal(warm.likely, 13, "20 places at 65%");
+
+  // A study drawing twice the applicants it needed still only counts as filled.
+  const over = made(3, [40, 40, 40]);
+  assert.equal(forecast({ ...here, want: 10, studies: over, applications: rows(over) }).fillRate, 1);
+
+  // Distance is worth raising when somebody has to turn up, and not otherwise.
+  const common = { ...here, want: 10, studies: six, applications: rows(six) };
+  assert.equal(forecast({ ...common, format: "Online" }).distanceMatters, false);
+  assert.equal(forecast({ ...common, format: "In person" }).distanceMatters, true);
+
+  // Nothing about any individual may come back — the researcher learns how many, never who.
+  const out = forecast({ ...common, format: "In person" });
+  const text = JSON.stringify(out);
+  assert.ok(!/country|name|email|United Kingdom|Germany/i.test(text), `the forecast leaked detail: ${text}`);
+  assert.deepEqual(Object.values(out).filter((v) => typeof v === "object" && v !== null), [], "counts only, no rows");
+});
+
+test("the forecast endpoint only answers researchers, and counts the people who could actually apply", async () => {
+  const repo = fresh();
+  await verifiedProfile(repo, "u1");
+  const before = (await repo.all("participants")).filter((p) => p.emailVerified && p.idVerified).length;
+
+  // One who has done both checks, one who has done neither.
+  await participant(repo, "pv");
+  await repo.upsert("participants", { id: "p:raw", userId: "u:raw", name: "Raw", email: "raw@x.com", age: 30, country: "United Kingdom" });
+
+  const body = { participantsWanted: 5, field: "Psychology", country: "United Kingdom", format: "Online" };
+  const out = await run(H.studyForecast, { repo, principal: user("u1"), body });
+  assert.equal(out.status, 200);
+  assert.equal(out.json.ready, before + 1, "the verified one counts and the unverified one does not");
+  assert.equal(out.json.asked, 5);
+  assert.equal(out.json.likely === null || typeof out.json.likely === "number", true);
+
+  const stranger = await run(H.studyForecast, { repo, principal: user("nobody"), body });
+  assert.ok(stranger.status === 401 || stranger.status === 403, `only researchers may read the pool: got ${stranger.status}`);
+});
+
+test("the web and API copies of the forecast agree", async () => {
+  const vm = require("node:vm");
+  // The forecast leans on the eligibility rules, so both files go into the context —
+  // the import line between them is dropped, since in here they are one script.
+  const read = (f) =>
+    fs
+      .readFileSync(path.join(__dirname, "../../web/src/lib", f), "utf8")
+      .replace(/export (const|function)/g, "$1")
+      .replace(/^import .*$/gm, "");
+  const ctx = {};
+  vm.runInNewContext(read("eligibility.js") + "\n" + read("forecast.js") + ";__out = forecast;", ctx);
+  const api = require("../src/lib/forecast");
+
+  // The preview works the same sums out in the browser as the live site does on the
+  // server, so a researcher is not told two different things about the same study.
+  // When this fails one file was changed and the other was not.
+  const cases = [
+    { want: 0, participants: [], studies: [], applications: [] },
+    { want: 100, country: "United Kingdom", format: "In person", participants: [{ country: "United Kingdom", ready: true }, { country: "Spain", ready: true }, { country: "Spain", ready: false }], studies: [], applications: [] },
+    {
+      want: 20, field: "Psychology", country: "Kenya", format: "Online",
+      participants: Array.from({ length: 12 }, (_, i) => ({ country: i % 3 ? "Kenya" : "Spain", ready: i % 4 !== 0 })),
+      studies: Array.from({ length: 7 }, (_, i) => ({ id: `s${i}`, field: i < 6 ? "Psychology" : "Biology", participantsWanted: 10 })),
+      applications: [0, 1, 2, 3, 4, 5, 6].flatMap((i) => Array.from({ length: [1, 4, 9, 10, 2, 7, 3][i] }, () => ({ studyId: `s${i}` }))),
+    },
+  ];
+  // Through JSON because an object built inside a vm context carries that context's
+  // own Object.prototype, and this suite's assert is the strict one, which compares
+  // prototypes. What is being checked is the numbers, not where they were made.
+  const plain = (o) => JSON.parse(JSON.stringify(o));
+  for (const c of cases) {
+    assert.deepEqual(
+      plain(ctx.__out(c)),
+      plain(api.forecast(c)),
+      `web/src/lib/forecast.js and api/src/lib/forecast.js have drifted. They are mirrors and have to be changed ` +
+        `together — copy one over the other, keeping the first lines of each (one is CommonJS, the other uses export), ` +
+        `and run the tests again.`
+    );
+  }
+});
+
+test("screening: three answers, not two, and declining to say is an answer", async () => {
+  const EL = require("../src/lib/eligibility");
+  const e = EL.normalizeEligibility(
+    { ageMin: 18, ageMax: 25, countries: ["United Kingdom"], languages: ["English", "Welsh"], employment: ["Student"] },
+    ["United Kingdom", "Spain"]
+  );
+  // Only values we know survive. "Welsh" is not on our list, so it is dropped rather
+  // than quietly screening everybody out.
+  assert.deepEqual(e.languages, ["English"]);
+  assert.deepEqual(e.countries, ["United Kingdom"]);
+
+  const fits = { age: 22, country: "United Kingdom", languages: ["English"], employment: "Student" };
+  assert.equal(EL.matchParticipant(fits, e).verdict, "yes");
+
+  // Ruled out, and told which criterion did it — they are the one who has to act.
+  const old = EL.matchParticipant({ ...fits, age: 40 }, e);
+  assert.equal(old.verdict, "no");
+  assert.match(old.why, /25 and under/);
+  assert.equal(EL.matchParticipant({ ...fits, country: "Spain" }, e).verdict, "no");
+
+  // Blank is unknown, never "no": they are not unsuitable, they are unanswered.
+  const quiet = EL.matchParticipant({ ...fits, employment: "" }, e);
+  assert.equal(quiet.verdict, "unknown");
+  assert.match(quiet.why, /employment/);
+
+  // A study that screens on nothing takes everybody, and must never read as the opposite.
+  const open = EL.normalizeEligibility({}, []);
+  assert.equal(EL.screensOnNothing(open), true);
+  assert.equal(EL.matchParticipant({ age: 80 }, open).verdict, "yes");
+
+  // Declining to state your sex is an answer we keep and honour: a study screening on
+  // it cannot count you either way, so you are unknown rather than refused.
+  const bySex = EL.normalizeEligibility({ sex: ["Female"] }, []);
+  assert.equal(EL.matchParticipant({ age: 30, sex: EL.DECLINED }, bySex).verdict, "unknown");
+  assert.equal(EL.matchParticipant({ age: 30, sex: "Male" }, bySex).verdict, "no");
+
+  // A range entered the wrong way round is a slip, not a study nobody can join.
+  const flipped = EL.normalizeEligibility({ ageMin: 60, ageMax: 20 }, []);
+  assert.deepEqual([flipped.ageMin, flipped.ageMax], [20, 60]);
+  assert.equal(EL.matchParticipant({ age: 30 }, flipped).verdict, "yes");
+
+  assert.deepEqual(EL.tally([fits, { ...fits, age: 40 }, { ...fits, employment: "" }], e), { yes: 1, no: 1, unknown: 1 });
+});
+
+test("screening decides who may apply, and says which criterion stopped them", async () => {
+  const repo = fresh();
+  const me = await verifiedProfile(repo, "u1");
+  const study = await H.createStudy({
+    repo, principal: user("u1"),
+    body: {
+      title: "Reading under time pressure", field: "Psychology", country: "United Kingdom",
+      description: "A short reading task.", criteria: "Students aged 18 to 25.",
+      closesAt: soon(30), ...TL(),
+      eligibility: { ageMin: 18, ageMax: 25, employment: ["Student"] },
+    },
+  });
+  assert.equal(study.status, 201);
+  assert.deepEqual(study.json.eligibility.employment, ["Student"]);
+
+  const applyAs = async (id, over) => {
+    await participant(repo, id, over);
+    return run(H.apply, { repo, principal: user(id), body: applyBody(study.json.id) });
+  };
+
+  // Too old: refused, and told why.
+  const old = await applyAs("p-old", { age: 44, employment: "Student" });
+  assert.equal(old.status, 403);
+  assert.match(old.json.error, /25 and under/);
+
+  // Hasn't said what they do: also refused, but pointed at the profile rather than
+  // told they don't qualify — it is a minute's work to fix.
+  const quiet = await applyAs("p-quiet", { age: 20 });
+  assert.equal(quiet.status, 403);
+  assert.match(quiet.json.error, /employment/);
+  assert.match(quiet.json.error, /profile/);
+
+  // Matches: in.
+  const good = await applyAs("p-good", { age: 20, employment: "Student" });
+  assert.equal(good.status, 201);
+
+  // An older study with no criteria still takes everybody.
+  const open = await H.createStudy({
+    repo, principal: user("u1"),
+    body: { title: "Open to all", field: "Psychology", country: "United Kingdom", description: "Anyone.", criteria: "Anyone.", closesAt: soon(30), ...TL() },
+  });
+  const any = await run(H.apply, { repo, principal: user("p-old"), body: applyBody(open.json.id) });
+  assert.equal(any.status, 201, "a study that screens on nothing must not screen out everybody");
+});
+
+test("the forecast counts against the study's own criteria", async () => {
+  const repo = fresh();
+  await verifiedProfile(repo, "u1");
+  await participant(repo, "f-yes", { age: 20, country: "United Kingdom", employment: "Student" });
+  await participant(repo, "f-no", { age: 50, country: "United Kingdom", employment: "Student" });
+  await participant(repo, "f-quiet", { age: 20, country: "United Kingdom" });
+
+  const ask = (eligibility) =>
+    run(H.studyForecast, {
+      repo, principal: user("u1"),
+      body: { participantsWanted: 10, field: "Psychology", country: "United Kingdom", format: "Online", eligibility },
+    });
+
+  const open = await ask(undefined);
+  assert.equal(open.json.screened, false, "no criteria means no screening");
+  assert.equal(open.json.fit, open.json.ready);
+
+  const tight = await ask({ ageMin: 18, ageMax: 25, employment: ["Student"] });
+  assert.equal(tight.json.screened, true);
+  assert.equal(tight.json.fit, 1, "one matches");
+  assert.equal(tight.json.unfit, 1, "one is too old");
+  assert.equal(tight.json.unanswered, 1, "one hasn't said what they do");
+  assert.equal(tight.json.ceiling, 1, "screening lowers the ceiling, not just the warning");
+  assert.ok(!JSON.stringify(tight.json).includes("f-yes"), "still counts only, names nobody");
+});
+
+test("the web and API copies of the screening rules agree", async () => {
+  const vm = require("node:vm");
+  const src = fs
+    .readFileSync(path.join(__dirname, "../../web/src/lib/eligibility.js"), "utf8")
+    .replace(/export (const|function)/g, "$1");
+  const ctx = {};
+  vm.runInNewContext(src + ";__out = { norm: normalizeEligibility, match: matchParticipant, lists: { EMPLOYMENT, EDUCATION, SEX, LANGUAGES } };", ctx);
+  const api = require("../src/lib/eligibility");
+  const plain = (o) => JSON.parse(JSON.stringify(o));
+
+  // The browser decides who may apply before the server does, so if these two ever
+  // disagree a person is told one thing and then another. When this fails one file
+  // was changed and the other was not — copy one over the other, keeping the first
+  // lines of each, and run the tests again.
+  assert.deepEqual(plain(ctx.__out.lists), plain({ EMPLOYMENT: api.EMPLOYMENT, EDUCATION: api.EDUCATION, SEX: api.SEX, LANGUAGES: api.LANGUAGES }));
+
+  const countries = ["United Kingdom", "Spain"];
+  const rules = [
+    {},
+    { ageMin: 18, ageMax: 25 },
+    { ageMin: 60, ageMax: 20, sex: ["Female"] },
+    { countries: ["United Kingdom", "Nowhere"], languages: ["English", "Klingon"], employment: ["Student"], education: ["Doctorate"] },
+  ];
+  const folk = [
+    { age: 22, country: "United Kingdom", languages: ["English"], employment: "Student", education: "Doctorate", sex: "Female" },
+    { age: 44, country: "Spain", languages: [], employment: "", education: "", sex: api.DECLINED },
+    { age: 16, country: "United Kingdom" },
+  ];
+  for (const r of rules) {
+    assert.deepEqual(plain(ctx.__out.norm(r, countries)), plain(api.normalizeEligibility(r, countries)));
+    const e = api.normalizeEligibility(r, countries);
+    for (const p of folk) assert.deepEqual(plain(ctx.__out.match(p, e)), plain(api.matchParticipant(p, e)));
+  }
+});

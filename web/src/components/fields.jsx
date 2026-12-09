@@ -411,3 +411,57 @@ export function CoverSearch({ name = "cover", defaultValue = "", label = "Card p
     </Field>
   );
 }
+
+/**
+ * A field holding several answers from a known list.
+ *
+ * Each chosen value gets its own hidden input under the same name, which is how a
+ * plain form carries a list; the form reader collects repeated names back into one.
+ * With `search`, the options are filtered as you type rather than all shown at once —
+ * forty languages is a wall, six kinds of employment is not.
+ */
+export function MultiPick({ label, name, options, defaultValue = [], hint, search, placeholder }) {
+  const [chosen, setChosen] = useState(() => options.filter((o) => (defaultValue || []).includes(o)));
+  const [q, setQ] = useState("");
+  const needle = q.trim().toLowerCase();
+  const rest = options.filter((o) => !chosen.includes(o));
+  const shown = search ? (needle ? rest.filter((o) => o.toLowerCase().includes(needle)).slice(0, 8) : []) : rest;
+
+  return (
+    <Field label={label} hint={hint}>
+      <div className="mpick">
+        {chosen.map((o) => (
+          <span key={o} className="mpick-on">
+            {o}
+            <button type="button" aria-label={`Remove ${o}`} onClick={() => setChosen(chosen.filter((x) => x !== o))}>
+              <Icon.x />
+            </button>
+            <input type="hidden" name={name} value={o} />
+          </span>
+        ))}
+        {search && (
+          <input
+            className="mpick-q"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={chosen.length ? "Add another" : placeholder || "Type to search"}
+            aria-label={`Search ${label.toLowerCase()}`}
+          />
+        )}
+        {shown.map((o) => (
+          <button
+            key={o}
+            type="button"
+            className="mpick-off"
+            onClick={() => {
+              setChosen([...chosen, o]);
+              setQ("");
+            }}
+          >
+            {o}
+          </button>
+        ))}
+      </div>
+    </Field>
+  );
+}
