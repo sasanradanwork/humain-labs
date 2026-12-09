@@ -27,7 +27,7 @@ import { IdGate } from "./components/idcheck.jsx";
 const accountTag = () => (AUTH.researcher ? "Researcher" : AUTH.participant ? "Participant" : null);
 
 const NAV = {
-  guest: [["home", "Home"], ["studies", "Studies"], ["researchers", "Researchers"], ["groups", "Groups"], ["reach", "Reach"], ["about", "About"]],
+  guest: [["home", "Home"], ["studies", "Studies"], ["researchers", "Researchers"], ["groups", "Groups"], ["reach", "Reach"]],
   participant: [["home", "Home"], ["studies", "Studies"], ["researchers", "Researchers"], ["groups", "Groups"], ["reach", "Reach"], ["mine", "My applications"], ["participant", "Your details"]],
   researcher: [["home", "Home"], ["studies", "Studies"], ["researchers", "Researchers"], ["groups", "Groups"], ["reach", "Reach"], ["profile", "Profile"]],
 };

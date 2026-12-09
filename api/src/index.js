@@ -69,6 +69,7 @@ route("authPassword", ["POST"], "auth/password", H.changePassword);
 route("authAccount", ["DELETE"], "account", H.deleteAccount);
 route("authResetStart", ["POST"], "auth/reset", H.resetStart);
 route("authResetConfirm", ["POST"], "auth/reset/confirm", H.resetConfirm);
+route("contact", ["POST"], "contact", H.contactSend);
 route("me", ["GET"], "me", H.me);
 route("profile", ["PUT"], "profile", H.putProfile);
 route("groupsCreate", ["POST"], "groups", H.createGroup);

@@ -172,6 +172,11 @@ function docBackend(store, kind) {
     async features() {
       return { passwords: true, email: false, codesShown: true };
     },
+    /** The preview has nowhere to send a message, so it accepts one and says so. */
+    async sendContact() {
+      await new Promise((r) => setTimeout(r, 450));
+      return { sent: true, preview: true };
+    },
     async resetStart(email) {
       const addr = String(email || "").trim().toLowerCase();
       const acct = S.accounts.find((a) => a.id === addr);
@@ -919,6 +924,9 @@ function azureBackend() {
       } catch (e) {
         return {};
       }
+    },
+    async sendContact(body) {
+      return api("POST", "contact", body);
     },
     async resetStart(email) {
       return api("POST", "auth/reset", { email });

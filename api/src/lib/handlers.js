@@ -1741,7 +1741,72 @@ async function identityEvent({ repo, event }) {
   }
 }
 
+/* ================= contact ================= */
+/**
+ * The form on the help page. It only ever sends to our own two addresses — the
+ * sender picks which of the two by topic, never the address itself — so it cannot
+ * be turned into a relay for someone else's post. What it can be turned into is a
+ * tap on our own inbox, so there is a minute's cooldown per sender and a field no
+ * person can see but a robot filling everything in will.
+ *
+ * The cooldown lives in memory, which means it is per instance and forgotten on a
+ * restart. That is enough to stop a form being leant on, not enough to stop someone
+ * determined; a real limit belongs at the front door.
+ */
+const CONTACT_TOPICS = ["general", "report"];
+const CONTACT_WAIT_MS = 60 * 1000;
+const contactSeen = new Map();
+
+function contactTo(topic) {
+  const general = process.env.CONTACT_EMAIL || "partners@humainlabs.org";
+  const report = process.env.REPORT_EMAIL || "info@humainlabs.org";
+  return topic === "report" ? report : general;
+}
+
+async function contactSend({ body, mailer, now = Date.now() }) {
+  const b = body || {};
+  // The honeypot. A person never sees this field, so anything in it is a robot —
+  // which is told the same thing a person is, and nothing is sent.
+  if (V.str(b.website, "Website", { max: 200 })) return ok({ sent: true });
+
+  const name = V.str(b.name, "Name", { required: true, max: 120 });
+  const email = V.email(b.email, "Email", { required: true }).toLowerCase();
+  const topic = V.oneOf(b.topic, "Topic", CONTACT_TOPICS, "general");
+  const message = V.str(b.message, "Message", { required: true, max: 4000 });
+  if (message.length < 10) throw new HttpError(400, "Tell us a little more than that — a sentence or two is plenty.");
+
+  for (const [key, at] of contactSeen) if (now - at > CONTACT_WAIT_MS) contactSeen.delete(key);
+  // Somebody we have not seen is not waiting for anything. Falling back to a zero
+  // here would make `now` itself look like the gap, which holds up a first message
+  // on any clock that starts near zero.
+  const last = contactSeen.get(email);
+  if (last !== undefined && now - last < CONTACT_WAIT_MS)
+    throw new HttpError(429, "That's just been sent. Give it a minute before sending another.");
+
+  if (!mailer) {
+    // No mail service configured (local development only): take the message so the
+    // form can be worked through end to end, and say plainly it went nowhere.
+    if (process.env.DEV_SHOW_CODES === "1") {
+      contactSeen.set(email, now);
+      return ok({ sent: false, dev: true });
+    }
+    throw new HttpError(503, "We can't send email at the moment. Write to us directly and we'll pick it up.");
+  }
+
+  const subject = topic === "report" ? `Report via the help page — ${name}` : `Enquiry via the help page — ${name}`;
+  await mailer.send({
+    to: contactTo(topic),
+    subject,
+    // The sender's own address goes in the body rather than the From line, which
+    // would be spoofing them.
+    text: `${name} <${email}> wrote from the help page:\n\n${message}\n\n— reply to ${email}`,
+  });
+  contactSeen.set(email, now);
+  return ok({ sent: true });
+}
+
 module.exports = {
+  contactSend,
   idStart, identityEvent,
   publicData, network, me, verifyStart, verifyConfirm, fetchScholar, rorSearch, putProfile, createGroup, updateGroup, deleteGroup,
   createStudy, updateStudy, deleteStudy, studyApplicants, apply, myApplications, canEditGroup,

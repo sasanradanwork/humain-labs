@@ -448,6 +448,7 @@ test("every endpoint guards itself, because the platform no longer does", () => 
     registerAccount: "you cannot be signed in to register",
     signInAccount: "nor to sign in",
     signOutAccount: "signing out needs nothing",
+    contactSend: "the help page form: writing to us cannot require an account",
     resetStart: "a forgotten password means no session",
     resetConfirm: "likewise",
     identityEvent: "the identity provider's webhook, checked by signature",
@@ -473,7 +474,7 @@ test("every endpoint guards itself, because the platform no longer does", () => 
 
   // The dev server mirrors the same routes, so the preview and the deployment agree.
   const dev = fs.readFileSync(path.join(__dirname, "../scripts/dev-server.js"), "utf8");
-  for (const name of ["registerAccount", "signInAccount", "resetStart", "resetConfirm", "respondSupervision"])
+  for (const name of ["registerAccount", "signInAccount", "resetStart", "resetConfirm", "respondSupervision", "contactSend"])
     assert.ok(dev.includes("H." + name), name + " is missing from the preview server");
 });
 
@@ -2142,4 +2143,55 @@ test("a study can only carry a picture we actually have, and the web and API cop
   assert.equal((await post("robot-human-hands")).cover, "robot-human-hands");
   assert.equal((await post("https://example.com/evil.png")).cover, "", "an unknown picture is dropped, not stored");
   assert.equal((await post(undefined)).cover, "", "and no picture is fine");
+});
+
+test("the contact form: goes to one of our own addresses, once a minute, and never for a robot", async () => {
+  const sent = [];
+  const mailer = { send: async (m) => sent.push(m) };
+  const msg = { name: "Amrit Kaur", email: "A.Kaur@example.com", message: "A question about posting a study." };
+
+  // Nothing to say, or next to nothing, is not a message.
+  assert.equal((await run(H.contactSend, { body: { ...msg, message: "" }, mailer })).status, 400);
+  assert.equal((await run(H.contactSend, { body: { ...msg, message: "help" }, mailer })).status, 400);
+  assert.equal((await run(H.contactSend, { body: { ...msg, email: "not-an-address" }, mailer })).status, 400);
+  assert.equal(sent.length, 0, "none of those should have sent anything");
+
+  // The topic picks which of our two addresses it goes to — the sender never does.
+  assert.equal((await run(H.contactSend, { body: msg, mailer, now: 1000 })).status, 200);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, "partners@humainlabs.org");
+  assert.ok(sent[0].text.includes("a.kaur@example.com"), "the reply address belongs in the body");
+  assert.ok(sent[0].text.includes("A question about posting a study."));
+
+  const reported = await run(H.contactSend, { body: { ...msg, email: "b@example.com", topic: "report" }, mailer, now: 2000 });
+  assert.equal(reported.status, 200);
+  assert.equal(sent[1].to, "info@humainlabs.org");
+
+  // A topic we do not have is refused rather than quietly treated as general.
+  assert.equal((await run(H.contactSend, { body: { ...msg, email: "c@example.com", topic: "payroll" }, mailer, now: 3000 })).status, 400);
+
+  // The same sender again straight away waits; a minute later they are fine.
+  assert.equal((await run(H.contactSend, { body: msg, mailer, now: 4000 })).status, 429);
+  assert.equal((await run(H.contactSend, { body: msg, mailer, now: 1000 + 60 * 1000 + 1 })).status, 200);
+
+  // The hidden field no person can see. Filled in, it is a robot: answered the same
+  // way, and nothing sent.
+  const before = sent.length;
+  const trap = await run(H.contactSend, { body: { ...msg, email: "d@example.com", website: "http://spam" }, mailer, now: 9e6 });
+  assert.equal(trap.status, 200, "a robot is told what a person is told");
+  assert.equal(sent.length, before, "but nothing goes anywhere");
+
+  // With no mail service there is nowhere for it to go, and we say so.
+  const had = process.env.DEV_SHOW_CODES;
+  delete process.env.DEV_SHOW_CODES;
+  const none = await run(H.contactSend, { body: { ...msg, email: "e@example.com" }, mailer: null, now: 9e6 });
+  assert.equal(none.status, 503);
+  // Except in development, where it is taken so the form can be worked through, and
+  // says for itself that nothing was sent.
+  process.env.DEV_SHOW_CODES = "1";
+  const dev = await run(H.contactSend, { body: { ...msg, email: "f@example.com" }, mailer: null, now: 9e6 });
+  assert.equal(dev.status, 200);
+  assert.equal(dev.json.sent, false, "development must not claim it went");
+  if (had === undefined) delete process.env.DEV_SHOW_CODES;
+  else process.env.DEV_SHOW_CODES = had;
 });

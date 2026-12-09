@@ -1261,35 +1261,247 @@ export function Help() {
             )}
           </div>
 
-          <section className="help-contact" id="contact">
-            <h2>Still stuck?</h2>
-            <p className="soft">Whichever fits your question. A person reads every one.</p>
-            <ul className="help-ways">
-              <li>
-                <a href={`mailto:${SITE.contactEmail}`}>
-                  <span className="help-way-ico" aria-hidden="true"><Icon.mail /></span>
-                  <span className="help-way-txt">
-                    <strong>General enquiries</strong>
-                    <span>{SITE.contactEmail}</span>
-                  </span>
-                </a>
-              </li>
-              <li>
-                <a href={`mailto:${SITE.reportEmail}?subject=${encodeURIComponent("Report a study or profile")}`}>
-                  <span className="help-way-ico" aria-hidden="true"><Icon.alert /></span>
-                  <span className="help-way-txt">
-                    <strong>Report a study or profile</strong>
-                    <span>{SITE.reportEmail}</span>
-                  </span>
-                </a>
-              </li>
-            </ul>
-          </section>
+          <ContactForm />
         </div>
       </div>
     </div>
   );
 }
+
+/**
+ * The way out of the help page when none of the questions was the one you had.
+ *
+ * Two topics rather than two addresses: the person says what kind of thing it is and
+ * the message goes wherever that kind goes, so nobody has to work out which address
+ * is which. The labels sit in the fields until there is something in them, which keeps
+ * the panel quiet while leaving every field named for a screen reader throughout.
+ *
+ * Sending replaces the form with the acknowledgement rather than putting a message
+ * above it, because what matters afterwards is that it went and where the reply will
+ * come to.
+ */
+const CONTACT_TOPICS = [
+  ["general", "General enquiry", "Anything about taking part, posting a study, or how any of this works.", "mail"],
+  ["report", "Report something", "A study or a profile that looks wrong, misleading, or not what it says.", "alert"],
+];
+const MESSAGE_MAX = 4000;
+
+function ContactForm() {
+  const { backend } = useUI();
+  const [topic, setTopic] = useState("general");
+  const [sent, setSent] = useState(null);
+  const [done, setDone] = useState(0); // how much of the form is filled in, 0 to 1
+  const [left, setLeft] = useState(MESSAGE_MAX);
+  const form = useRef(null);
+  const picked = CONTACT_TOPICS.find(([id]) => id === topic);
+
+  /* How far along the message is. A field counts when it would actually pass, not
+     when it has something in it, so the drawing never runs ahead of the form. */
+  const measure = () => {
+    const f = form.current;
+    if (!f) return;
+    const want = ["name", "email", "message"];
+    const hit = want.filter((n) => {
+      const el = f.querySelector(`[name="${n}"]`);
+      if (!el) return false;
+      const v = el.value.trim();
+      if (n === "message") return v.length >= 10;
+      return !!v && el.validity.valid;
+    });
+    setDone(hit.length / want.length);
+    const m = f.querySelector('[name="message"]');
+    if (m) setLeft(MESSAGE_MAX - m.value.length);
+  };
+
+  return (
+    <section className="help-contact" id="contact">
+      <div className="cform">
+        {/* The words on one side, the form on the other, so the heading is not a
+            full-width band of its own above a second full-width band. */}
+        <div className="cform-say">
+          <span className="cform-eyebrow">
+            <Icon.mail />
+            Get in touch
+          </span>
+          <h2>{sent ? "Message sent" : "Didn't find what you came for?"}</h2>
+          <p>
+            {sent
+              ? sent.preview
+                ? "Nothing leaves your browser in the preview — on the live site this goes straight to the team."
+                : sent.dev
+                  ? "The local server took it, but there's no mail service here, so it hasn't gone anywhere."
+                  : "A person reads every one, and the reply comes from a person too."
+              : "Write to us. A person reads every one, and the reply comes from a person too."}
+          </p>
+          <ContactArt at={sent ? 1 : done} arrived={!!sent} />
+        </div>
+
+        {sent ? (
+          <div className="cform-in cform-sent" role="status">
+            {/* Not where a reply would come, when nothing was actually sent. */}
+            {!sent.preview && !sent.dev && (
+              <p className="cform-sent-t">
+                The reply will come to <strong>{sent.email}</strong>.
+              </p>
+            )}
+            <button className="btn" type="button" onClick={() => setSent(null)}>
+              Send another
+            </button>
+          </div>
+        ) : (
+          <Form
+            className="cform-in"
+            onSubmit={async (d) => {
+              const res = await backend.sendContact({ ...d, topic });
+              setSent({ email: d.email, preview: !!(res && res.preview), dev: !!(res && res.dev) });
+            }}
+          >
+            <div className="cform-grid" ref={form} onInput={measure} onChange={measure}>
+              <div className="cform-pair">
+                <Float label="Your name" name="name" autoComplete="name" required maxLength={120} />
+                <Float label="Your email" name="email" type="email" autoComplete="email" required maxLength={254} />
+              </div>
+
+              <Topics topic={topic} onPick={setTopic} />
+              <p className="cform-note">{picked[2]}</p>
+
+              <div className="cfield-wrap">
+                <Float
+                  label={topic === "report" ? "What's wrong, and where" : "What can we help with?"}
+                  name="message"
+                  area
+                  required
+                  maxLength={MESSAGE_MAX}
+                />
+                {/* Only worth saying when it is nearly a problem. */}
+                <span className="cform-left" data-near={left < 400 ? "1" : undefined} aria-hidden={left >= 400}>
+                  {left} left
+                </span>
+              </div>
+
+              {/* Not shown to anybody. Anything in it came from a robot. */}
+              <label className="cform-trap" aria-hidden="true">
+                Website
+                <input type="text" name="website" tabIndex={-1} autoComplete="off" />
+              </label>
+
+              <SubmitButton className="btn btn-solid cform-send">Send message</SubmitButton>
+            </div>
+          </Form>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The two topics as one control with a marker that slides between them, rather than
+ * two lamps switching independently — the same gesture as the rail against the open
+ * question group further up this page. What each one covers is said in a line
+ * underneath, which keeps the control itself to a single row.
+ */
+function Topics({ topic, onPick }) {
+  const box = useRef(null);
+  const mark = useRef(null);
+  useEffect(() => {
+    const m = mark.current;
+    const on = box.current && box.current.querySelector("[data-on]");
+    if (!on || !m) return;
+    // Measured against where the marker actually is, then corrected by the
+    // difference. That holds whatever the marker's containing block turns out to
+    // be, which is the part that is easy to get wrong.
+    const move = () => {
+      const here = m.getBoundingClientRect();
+      const want = on.getBoundingClientRect();
+      const x = (parseFloat(m.dataset.x) || 0) + (want.left - here.left);
+      m.dataset.x = x;
+      m.style.setProperty("--x", `${x}px`);
+      m.style.setProperty("--w", `${want.width}px`);
+    };
+    move();
+    const ro = new ResizeObserver(move);
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, [topic]);
+
+  return (
+    <div className="cseg" ref={box} role="radiogroup" aria-label="What's it about?">
+      <span className="cseg-mark" ref={mark} aria-hidden="true" />
+      {CONTACT_TOPICS.map(([id, label, , icon]) => {
+        const Mark = Icon[icon];
+        return (
+          <label key={id} className="cseg-opt" data-on={topic === id ? "1" : undefined}>
+            <input type="radio" name="topic" value={id} checked={topic === id} onChange={() => onPick(id)} />
+            <Mark />
+            {label}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The line from the form to the person who reads it. The dot travels along the path
+ * as the form is filled in, and the figure at the far end is drawn in the same hand
+ * as the directory heroes — because it is the same claim: a person reads every one.
+ *
+ * The dot is placed with getPointAtLength rather than a CSS motion path, which keeps
+ * it exact in every browser and costs nothing at this size.
+ */
+function ContactArt({ at, arrived }) {
+  const line = useRef(null);
+  const dot = useRef(null);
+  useEffect(() => {
+    const p = line.current;
+    const d = dot.current;
+    if (!p || !d) return;
+    const pt = p.getPointAtLength(p.getTotalLength() * Math.max(0.02, Math.min(1, at)));
+    d.setAttribute("cx", pt.x.toFixed(1));
+    d.setAttribute("cy", pt.y.toFixed(1));
+  }, [at]);
+
+  return (
+    <svg
+      className="cart"
+      data-here={at >= 1 ? "1" : undefined}
+      data-arrived={arrived ? "1" : undefined}
+      viewBox="0 24 320 74"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {/* The whole way, faint; then the part already covered, over the top of it. */}
+      <path className="cart-track" d={TRACK} />
+      <path className="cart-gone" ref={line} d={TRACK} pathLength="1" style={{ "--at": at }} />
+      <circle className="cart-dot" ref={dot} r="5" cx="6" cy="86" />
+      {/* The person at the far end: a circle and a dome, as on the researchers hero. */}
+      <g className="cart-who">
+        <path className="cart-s" d="M236 92a25 32 0 0 1 50 0" pathLength="1" />
+        <circle className="cart-s" cx="261" cy="44" r="14.5" pathLength="1" />
+        <path className="cart-tick" d="M276 34l4.6 4.8 8 -9.6" pathLength="1" />
+      </g>
+    </svg>
+  );
+}
+
+/** A field whose label sits inside it until there is something to say. */
+function Float({ label, name, type = "text", area, required, maxLength, autoComplete }) {
+  // The space is deliberate: a field whose placeholder is blank is never
+  // :placeholder-shown, and that selector is what lifts the label — including when
+  // the browser fills the field in itself, which no input event would have caught.
+  const common = { name, required, maxLength, autoComplete, placeholder: " ", "aria-label": label };
+  return (
+    <div className={`cfield${area ? " cfield-area" : ""}`}>
+      {area ? <textarea rows={4} {...common} /> : <input type={type} {...common} />}
+      <span className="cfield-l">{label}</span>
+      <span className="cfield-u" aria-hidden="true" />
+    </div>
+  );
+}
+
+/* From the button, up over the middle, to the person at the far end. */
+const TRACK = "M6 86C66 86 78 54 134 48S206 64 232 66";
 
 /* ================= sign in and register ================= */
 const AUTH_COPY = {

@@ -2366,7 +2366,7 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
    the groups. Stacked, the three groups ran past two screens and the contact
    details sat below fourteen questions where nobody looked for them. */
 .help-cols{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);gap:16px 56px;
-  grid-template-areas:"tabs main" "contact main";align-content:start}
+  grid-template-areas:"tabs main" "contact contact";align-content:start}
 .help-tabs{grid-area:tabs;position:sticky;top:96px;align-self:start;
   display:flex;flex-direction:column;gap:2px;padding-left:18px}
 /* The bar against the open group. Position and height are measured from the row
@@ -2396,22 +2396,128 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .help-panel,.help-results{animation:help-in .3s both ease}
 @keyframes help-in{from{opacity:0}to{opacity:1}}
 
-/* Still stuck: a row each, with the address on show rather than behind the words. */
-.help-contact{grid-area:contact;margin-top:38px;padding-top:28px;border-top:1px solid var(--line)}
-.help-contact h2{margin:0;font-size:1.1rem;letter-spacing:-.02em}
-.help-contact p{margin:7px 0 16px;font-size:.92rem;line-height:1.55}
-.help-ways{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.help-ways > li{margin:0}
-.help-ways a{display:flex;align-items:center;gap:12px;padding:10px;margin:-10px;border-radius:12px;
-  color:inherit;text-decoration:none;transition:background .18s ease}
-.help-ways a:hover{background:var(--wash)}
-.help-way-ico{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:11px;
-  background:var(--wash);color:var(--ink-soft);transition:background .18s ease,color .18s ease}
-.help-ways a:hover .help-way-ico{background:var(--card);color:var(--blue)}
-.help-way-txt{display:grid;min-width:0}
-.help-way-txt strong{font-size:.94rem;letter-spacing:-.01em}
-.help-way-txt span{font-size:.86rem;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.help-ways a:hover .help-way-txt span{color:var(--blue)}
+/* The way out of the help page: a short form, for when none of the questions was
+   the one you had. The two topics are shown rather than hidden in a dropdown,
+   because which one you pick decides who reads it. */
+/* ---- the contact form -------------------------------------------------
+   The words on one side and the fields on the other, so the section is one band
+   rather than a heading stacked on a panel. The fields are ruled rather than
+   boxed, which is what keeps nine of them inside the height of four. */
+.cform{position:relative;isolation:isolate;overflow:hidden;
+  display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);gap:26px 52px;
+  padding:30px 34px 28px;border-radius:20px;border:1px solid var(--line);
+  background:
+    radial-gradient(64% 86% at 6% 4%, color-mix(in oklab, var(--t0f) 15%, transparent), transparent 70%),
+    radial-gradient(58% 80% at 98% 12%, color-mix(in oklab, var(--t2f) 13%, transparent), transparent 72%),
+    radial-gradient(76% 90% at 86% 104%, color-mix(in oklab, var(--t1f) 14%, transparent), transparent 70%),
+    var(--card)}
+/* A lit edge along the top rather than a drawn box. */
+.cform::before{content:"";position:absolute;inset:0 0 auto 0;height:1px;pointer-events:none;
+  background:linear-gradient(90deg, transparent, color-mix(in oklab, var(--blue) 60%, transparent) 26%,
+    color-mix(in oklab, var(--t1f) 55%, transparent) 62%, transparent 92%)}
+
+/* ---- the words ---- */
+.cform-say{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+.cform-eyebrow{display:inline-flex;align-items:center;gap:8px;
+  font-size:.78rem;letter-spacing:.02em;font-weight:600;color:var(--blue)}
+.cform-eyebrow svg{width:14px;height:14px}
+.cform-say h2{margin:13px 0 0;font-size:clamp(1.5rem,2.9vw,2.25rem);line-height:1.14;
+  letter-spacing:-.03em;max-width:15ch}
+.cform-say p{margin:12px 0 0;font-size:.93rem;line-height:1.6;color:var(--ink-soft);max-width:38ch}
+/* The drawing sits at the foot of the column, in the space the words leave. */
+.cform-say .cart{margin-top:auto;padding-top:18px}
+
+/* ---- the fields ---- */
+.cform-in{align-self:center}
+.cform-grid{display:grid;gap:15px}
+.cform-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px 24px}
+.cfield-wrap{position:relative}
+.cform-send{justify-self:end;margin-top:2px}
+/* Off-screen rather than display:none, which some robots know to skip. */
+.cform-trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.cform-note{margin:-9px 0 1px;font-size:.82rem;line-height:1.5;color:var(--ink-soft)}
+.cform-left{position:absolute;right:2px;bottom:8px;font-size:.74rem;color:var(--ink-soft);
+  opacity:0;transition:opacity .25s ease,color .25s ease;pointer-events:none}
+.cform-left[data-near]{opacity:.9;color:var(--amber)}
+
+/* Ruled, not boxed. */
+.cfield{position:relative;display:block}
+.cfield input,.cfield textarea{width:100%;box-sizing:border-box;font:inherit;color:var(--ink);
+  background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;
+  padding:19px 2px 8px;transition:border-color .2s ease}
+.cfield-area textarea{min-height:78px;line-height:1.55;resize:vertical;padding-bottom:12px}
+.cfield input:focus,.cfield textarea:focus{outline:none;border-bottom-color:var(--blue)}
+/* The label sits on the rule until there is something in it, then moves out of the
+   way. It stays in the markup throughout, so the field is named whatever it shows. */
+.cfield-l{position:absolute;left:2px;top:19px;pointer-events:none;
+  font-size:.95rem;color:var(--ink-soft);transform-origin:0 0;
+  transition:transform .2s cubic-bezier(.2,.8,.3,1),color .2s ease}
+.cfield :is(input,textarea):focus ~ .cfield-l,
+.cfield :is(input,textarea):not(:placeholder-shown) ~ .cfield-l{
+  transform:translateY(-17px) scale(.76);color:var(--blue)}
+/* A line that draws itself across the foot of the field being filled in. */
+.cfield-u{position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:2px;
+  background:var(--blue);transform:scaleX(0);
+  transition:transform .3s cubic-bezier(.2,.8,.3,1)}
+.cfield :is(input,textarea):focus ~ .cfield-u{transform:scaleX(1)}
+
+/* ---- the topic, as one control ---- */
+.cseg{position:relative;display:inline-grid;grid-auto-flow:column;gap:4px;
+  padding:4px;border-radius:999px;background:var(--field);justify-self:start}
+.cseg-mark{position:absolute;top:4px;left:0;height:calc(100% - 8px);width:var(--w,0px);
+  transform:translateX(var(--x,0px));border-radius:999px;background:var(--blue);
+  box-shadow:0 1px 10px -4px color-mix(in oklab, var(--blue) 90%, transparent);
+  transition:transform .4s cubic-bezier(.34,1.12,.45,1),width .4s cubic-bezier(.34,1.12,.45,1)}
+.cseg-opt{position:relative;display:inline-flex;align-items:center;gap:7px;cursor:pointer;
+  padding:8px 15px;border-radius:999px;white-space:nowrap;
+  font-size:.86rem;font-weight:600;color:var(--ink-soft);transition:color .25s ease}
+.cseg-opt svg{width:14px;height:14px}
+.cseg-opt input{position:absolute;opacity:0;width:0;height:0}
+.cseg-opt:hover:not([data-on]){color:var(--ink)}
+.cseg-opt[data-on]{color:var(--on-blue)}
+.cseg-opt:focus-within{box-shadow:0 0 0 3px var(--ring)}
+
+/* ---- the line to the person who reads it ---- */
+.cart{width:100%;max-width:360px;height:auto}
+.cart path,.cart circle{stroke-linecap:round;stroke-linejoin:round}
+.cart-track{stroke:color-mix(in oklab, var(--blue) 34%, transparent);stroke-width:2;stroke-dasharray:3 7}
+/* The part of the way already covered, which grows as the form is filled in. */
+.cart-gone{stroke:var(--blue);stroke-width:2;
+  stroke-dasharray:1;stroke-dashoffset:calc(1 - var(--at,0));
+  transition:stroke-dashoffset .5s cubic-bezier(.2,.8,.3,1)}
+.cart-dot{fill:var(--blue);transition:cx .5s cubic-bezier(.2,.8,.3,1),cy .5s cubic-bezier(.2,.8,.3,1)}
+/* The person is sketched from the start and comes up when the dot reaches them. */
+.cart-s{stroke:var(--ink-soft);stroke-width:2;opacity:.42;
+  transition:opacity .45s ease,stroke .45s ease}
+.cart[data-here] .cart-s{stroke:var(--blue);opacity:.95}
+.cart-tick{stroke:var(--green);stroke-width:2;
+  stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset .45s ease .1s}
+.cart[data-arrived] .cart-tick{stroke-dashoffset:0}
+.cart[data-arrived] .cart-dot{fill:var(--green)}
+
+/* ---- sent ---- */
+.cform-sent{display:flex;flex-direction:column;align-items:flex-start;gap:16px}
+.cform-sent-t{margin:0;font-size:.95rem;line-height:1.6;color:var(--ink-soft)}
+
+@media (max-width:900px){
+  .cform{grid-template-columns:1fr;gap:22px;padding:26px 22px 24px}
+  .cform-say .cart{margin-top:14px;padding-top:0;max-width:300px}
+}
+@media (max-width:640px){
+  .cform{padding:22px 18px 22px;border-radius:16px}
+  .cform-pair{grid-template-columns:1fr;gap:18px}
+  .cseg{justify-self:stretch}
+  .cseg-opt{justify-content:center;padding:8px 10px;font-size:.82rem}
+  /* Full width on a phone, so the label is clear of the cookie button that floats
+     in that corner. */
+  .cform-send{width:100%;justify-self:stretch}
+}
+@media (prefers-reduced-motion:reduce){
+  .cfield-l,.cfield-u,.cseg-mark,.cseg-opt,
+  .cart-gone,.cart-dot,.cart-s,.cart-tick{transition:none}
+}
+
+.help-contact{grid-area:contact;margin-top:52px;padding-top:30px;border-top:1px solid var(--line)}
 
 @media (prefers-reduced-motion:reduce){
   .help-panel,.help-results,.help-row{animation:none}
@@ -2450,8 +2556,6 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .help-none a{color:var(--blue);font-weight:600}
 
 .help-contact{margin-top:64px;padding-top:40px;border-top:1px solid var(--line)}
-.help-contact h2{margin:0}
-.help-contact p{margin:8px 0 20px}
 
 @media (prefers-reduced-motion:reduce){
   .help-a,.help-a p,.help-mark::before,.help-mark::after{transition:none}
