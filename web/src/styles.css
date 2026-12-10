@@ -1206,50 +1206,16 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .two.one aside{display:none}
 /* The past-studies toggle sits inside a section rather than between them, so it needs
    less room beneath it than a section break would take. */
-.own-band .past-toggle{margin-top:10px;padding:10px 0 0;font-size:.85rem}
-.own-band .past-toggle > span:first-child{font-size:.82rem}
 
-/* ---- your own studies and groups, stacked in the column beside the record ---- */
-/* Compact: these two sit beside the record, not on their own, so they are set tighter
-   than a full-width card — smaller padding, smaller headings, closer rows. */
-.own-band{display:grid;gap:12px;align-content:start}
-.own-band > .pcard{margin-bottom:0;padding:16px 18px;border-radius:14px}
-.own-card .sec-head{align-items:center;margin-bottom:11px}
-.own-card > .sec-head > h2{font-size:1rem}
-/* How many there are, on the heading rather than in a sentence underneath it. */
-.own-n{display:inline-block;min-width:19px;padding:1px 5px;border-radius:999px;background:var(--blue-tint);
-  color:var(--blue);font-family:var(--sans);font-size:.72rem;font-weight:600;text-align:center;
-  vertical-align:.18em;letter-spacing:0}
-/* The one action the section offers: quieter than a button, still obviously a control. */
-.own-add{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:.78rem;font-weight:600;
-  color:var(--blue);text-decoration:none;padding:5px 9px;border-radius:8px;border:1px solid transparent;
-  background:var(--blue-tint);transition:border-color .15s,background .15s}
-.own-add:hover{background:var(--blue-tint)}
-.own-add svg{flex:none;width:14px;height:14px}
-
-.own-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-.own-list li{display:flex;gap:10px;align-items:center;position:relative;
-  border-radius:10px;padding:8px 11px;background:var(--paper-2);
-  transition:border-color .15s, background .15s}
-.own-list li:hover{background:var(--blue-tint);background:var(--card)}
-/* Open and closed, or lead and member, told apart without a word for it. */
-.own-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--green);
-  box-shadow:0 0 0 3px color-mix(in oklab, var(--green) 18%, transparent)}
-.own-list li.is-closed .own-dot{background:var(--ink-soft);box-shadow:none;opacity:.55}
+/* ---- the two leftovers from the panels that used to sit beside the record ---- */
+/* The panels themselves are gone: your studies and groups live on their own pages now.
+   These two classes are still used — one in a group's member list, one in an empty
+   state on the profile — so they outlive the block they were written for. */
 .own-main{min-width:0;flex:1}
 .own-main > a{font-weight:600;font-size:.92rem;text-decoration:none;color:var(--ink)}
 .own-main > a:hover{color:var(--blue);text-decoration:underline}
-/* The separator belongs to the item before it, never the one after: a wrapped line that
-   began with a divider read as though something were missing from it. */
-.own-meta{display:flex;flex-wrap:wrap;gap:0 6px;margin-top:1px;font-size:.74rem;color:var(--ink-soft)}
-.own-meta > span{display:inline-flex;align-items:center;gap:7px}
-.own-meta > span:not(:last-child)::after{content:"·";opacity:.55}
-.own-go{flex:none;font-size:.76rem;font-weight:600;color:var(--ink-soft);text-decoration:none;
-  padding:4px 9px;border-radius:7px;background:var(--card)}
-.own-go:hover{color:var(--blue);background:var(--blue-tint)}
 .own-empty{font-size:.82rem;color:var(--ink-soft);margin:0;padding:11px 12px;border-radius:10px;
   background:var(--paper-2)}
-@media (prefers-reduced-motion:reduce){ .own-list li,.own-add{transition:none} }
 
 /* A row of buttons. There was no base rule, so wherever .btns wasn't given one by a
    more specific selector the buttons sat flush against each other. */
@@ -1345,9 +1311,15 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
    of the column beside it so the pair reads as one block rather than two loose cards. */
 /* The record takes its own height rather than stretching to the column beside it:
    stretching it put all the slack in one gap between the fields and the band below. */
-.ppt-row{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);gap:20px;align-items:start;margin:10px 0 22px}
-.ppt-row.solo{grid-template-columns:minmax(0,1fr)}
-@media (max-width:1000px){ .ppt-row{grid-template-columns:1fr} }
+/* The owner's controls, above the record rather than in its header, so the record
+   itself is the same document whoever is looking at it. */
+.ppt-own{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:10px 0 -2px}
+.ppt-own-acts{display:flex;align-items:center;gap:8px}
+.ppt-own .btn.small{padding:.4rem .8rem;font-size:.82rem}
+.ppt-own .btn.small svg{width:14px;height:14px}
+
+/* The record is the only thing in this row now, at any width. */
+.ppt-row{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;margin:10px 0 22px}
 
 /* A container, so the rosette can be placed against the width of the card rather than
    the width of the window: the same card is narrow beside a column and wide on its own. */

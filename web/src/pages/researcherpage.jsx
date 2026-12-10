@@ -710,7 +710,25 @@ export function ResearcherPage({ id, own: ownPage = false, onVerify, onScholar }
           </a>
         </div>
       )}
-      <div className={"ppt-row" + (own ? "" : " solo")}>
+      {/* Your controls sit above the record, not inside it.
+          The record is a document: it should read the same to the person it describes
+          as to anyone else looking them up, and a toolbar in its header made your own
+          copy a different height and a different thing. Above it, the controls are also
+          easier to find than a bare pencil tucked into a corner. */}
+      {own && (
+        <div className="ppt-own">
+          <span className="small soft">Your record</span>
+          <div className="ppt-own-acts">
+            <VisibilityEye r={r} />
+            <a className="btn small" href="#/profile/edit">
+              <Icon.pencil /> Edit profile
+            </a>
+          </div>
+        </div>
+      )}
+      {/* The record runs the full width. It used to share the row with panels for your
+          own studies and groups; those live on the Studies and Groups pages now. */}
+      <div className="ppt-row solo">
         {/* The identity, laid out like the data page of a passport: a ruled header, the
             portrait, labelled fields, then the document number along the bottom. */}
         <section className="ppt" aria-label={`${r.name}, researcher record`}>
@@ -720,14 +738,6 @@ export function ResearcherPage({ id, own: ownPage = false, onVerify, onScholar }
               <HlgBadge size={13} />
               <span className="ppt-org">HumAIn Labs ·</span> Researcher record
             </span>
-            {own && (
-              <div className="ppt-acts">
-                <VisibilityEye r={r} />
-                <a className="pa" href="#/profile/edit" title="Edit profile" aria-label="Edit profile">
-                  <Icon.pencil />
-                </a>
-              </div>
-            )}
           </div>
 
           <div className="ppt-top">
@@ -831,19 +841,6 @@ export function ResearcherPage({ id, own: ownPage = false, onVerify, onScholar }
           </div>
         </section>
 
-        {/* Your own studies and groups used to sit here. They live on the Studies and
-            Groups pages now, under a "Yours" tab beside the full list — the same place
-            you go to browse everyone else's, rather than a separate page of your own. */}
-        {own && (
-          <div className="own-band own-links">
-            <a className="btn" href="#/studies">
-              <Icon.lab /> Your studies
-            </a>
-            <a className="btn" href="#/groups">
-              <Icon.people /> Your groups
-            </a>
-          </div>
-        )}
       </div>
 
       {/* ---- what they work on: the words on the left, the map of it on the right ---- */}
