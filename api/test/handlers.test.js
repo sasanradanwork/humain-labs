@@ -3110,7 +3110,7 @@ test("payout accounts are opened against the Accounts v2 API", async () => {
     },
   });
 
-  await pay.createRecipient({ email: "p@example.com", country: "United Kingdom", userId: "u-9" });
+  await pay.createRecipient({ email: "p@example.com", name: "Pat Person", country: "United Kingdom", userId: "u-9" });
   const mk = sent[0];
   assert.match(mk.url, /\/v2\/core\/accounts$/, "v2, not v1");
   assert.equal(mk.headers["Content-Type"], "application/json");
@@ -3121,6 +3121,10 @@ test("payout accounts are opened against the Accounts v2 API", async () => {
   assert.equal(body.defaults.responsibilities.losses_collector, "application");
   assert.equal(body.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
   assert.equal(body.metadata.userId, "u-9");
+  // The field that decides whether a participant is asked for a company number.
+  assert.equal(body.identity.entity_type, "individual");
+  assert.equal(body.display_name, "Pat Person");
+  assert.deepEqual(body.identity.individual, { given_name: "Pat", surname: "Person" });
 
   await pay.onboardingLink({ accountId: "acct_1", refreshUrl: "https://x.test/r", returnUrl: "https://x.test/t" });
   const link = sent[1];
@@ -3134,4 +3138,36 @@ test("payout accounts are opened against the Accounts v2 API", async () => {
   await pay.sendReward({ accountId: "acct_1", pence: 2000, ref: "a-1" });
   assert.match(sent[2].url, /\/v1\/transfers$/);
   assert.equal(sent[2].headers["Content-Type"], "application/x-www-form-urlencoded");
+});
+
+test("a participant is onboarded as a person, never as a business", async () => {
+  // Without entity_type, Stripe assumes a business and asks someone owed £20 for their
+  // company structure and company number. This is the line that prevents that.
+  const { payouts } = require("../src/lib/payouts");
+  const sent = [];
+  const pay = payouts({
+    key: "sk_test_pretend",
+    http: async (url, opts) => {
+      sent.push(JSON.parse(opts.body || "{}"));
+      return { ok: true, status: 200, json: async () => ({ id: "acct_1" }) };
+    },
+  });
+
+  await pay.createRecipient({ email: "p@example.com", name: "Ada King Lovelace", country: "United Kingdom", userId: "u-1" });
+  assert.equal(sent[0].identity.entity_type, "individual");
+  assert.equal(sent[0].identity.business_details, undefined, "nothing about a business is sent");
+  // Everything after the first word is the surname, so double surnames survive.
+  assert.deepEqual(sent[0].identity.individual, { given_name: "Ada", surname: "King Lovelace" });
+
+  // A name that will not split cleanly is left for Stripe to ask, rather than guessed:
+  // a wrong legal name prefilled into an identity check is worse than a blank field.
+  await pay.createRecipient({ email: "q@example.com", name: "Prince", country: "United Kingdom", userId: "u-2" });
+  assert.equal(sent[1].identity.individual, undefined);
+  assert.equal(sent[1].identity.entity_type, "individual", "still a person, just unnamed");
+  assert.equal(sent[1].display_name, "Prince");
+
+  // And with no name at all, the account is still opened.
+  await pay.createRecipient({ email: "r@example.com", country: "United Kingdom", userId: "u-3" });
+  assert.equal(sent[2].display_name, "r@example.com");
+  assert.equal(sent[2].identity.entity_type, "individual");
 });

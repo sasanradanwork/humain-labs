@@ -2381,7 +2381,7 @@ async function payoutSetup({ repo, principal, body, pay }) {
   let id = me.stripeAccountId;
   try {
     if (!id) {
-      const made = await pay.createRecipient({ email: me.email, country: me.country, userId: principal.userId });
+      const made = await pay.createRecipient({ email: me.email, name: me.name, country: me.country, userId: principal.userId });
       id = made.id;
       // Written down before they are sent anywhere: if the tab dies on the way, they
       // come back to the same account instead of starting a second one.

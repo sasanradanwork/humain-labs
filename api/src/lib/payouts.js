@@ -73,7 +73,21 @@ function countryCode(value) {
   return hit ? COUNTRY_CODES[hit] : "";
 }
 
-async function createRecipient({ key, email, country, userId, http }) {
+/**
+ * Split a name for Stripe, or decline to.
+ *
+ * Only when it divides cleanly: anything else is left for Stripe to ask, because a
+ * wrong legal name prefilled into an identity check is worse than an empty field.
+ * Everything after the first word is the surname, which handles the common double
+ * surname better than taking only the last word would.
+ */
+function splitName(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return null;
+  return { given_name: parts[0], surname: parts.slice(1).join(" ") };
+}
+
+async function createRecipient({ key, email, name, country, userId, http }) {
   const iso = countryCode(country);
   if (!iso) {
     const e = new Error(
@@ -90,9 +104,23 @@ async function createRecipient({ key, email, country, userId, http }) {
   // `recipient` is the only configuration asked for, because that is all this platform
   // does with these accounts: send money to people who took part. It does not let them
   // take payments, which would be a different business and a different set of duties.
+  const person = splitName(name);
   const body = {
     contact_email: String(email || ""),
-    identity: { country: iso },
+    // Shown to them on Stripe's own screens, so it should be their name rather than
+    // an id they would not recognise.
+    display_name: String(name || email || "Participant"),
+    identity: {
+      country: iso,
+      // The field that decides what Stripe asks for.
+      //
+      // Left unset, Stripe assumes a business and the person is walked through company
+      // structure, registered name and a company number — for someone who took part in
+      // a study and wants their £20. Saying "individual" outright reduces onboarding to
+      // what it should be: who you are, and where to send the money.
+      entity_type: "individual",
+      ...(person ? { individual: person } : {}),
+    },
     // The Express dashboard: Stripe hosts the screens where somebody checks their own
     // payouts, so this site never holds anyone's bank details.
     dashboard: "express",
