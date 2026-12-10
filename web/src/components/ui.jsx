@@ -467,18 +467,26 @@ export function Stem({ discipline }) {
 
 /**
  * How far a researcher has got through checking: L1 is an institution email confirmed by
- * code, L2 adds a documentary identity check. One marking replaces the two separate
- * pills, so the record carries a level the way a document carries a class.
+ * code, L2 adds a documentary identity check, L3 adds a payment card on file. One
+ * marking replaces the separate pills, so the record carries a level the way a document
+ * carries a class. Each rung is named "<thing> verified" so the ladder reads as one scale
+ * rather than three unrelated badges.
+ *
+ * The third rung answers the question a participant actually has before applying. The
+ * first two say the researcher is who they claim to be; only this one says they can pay
+ * — and since a place is charged the moment somebody starts, a card on file is the
+ * difference between a study that can pay and one that cannot begin.
  */
-const LEVELS = ["Not verified", "Email verified", "Identity verified"];
+const LEVELS = ["Not verified", "Email verified", "Identity verified", "Payment verified"];
 
 export function VerificationLevel({ r }) {
-  const level = r.idVerified ? 2 : r.verified ? 1 : 0;
+  const level = r.idVerified && r.canPay ? 3 : r.idVerified ? 2 : r.verified ? 1 : 0;
   const at = r.verified && r.verified.domain ? ` (@${r.verified.domain})` : "";
   const why = [
     "No institution email has been verified yet.",
     `Institution email verified${at}. No identity check has been completed.`,
-    `Institution email verified${at}, and identity documents checked.`,
+    `Institution email verified${at}, and identity documents checked. No payment card on file yet.`,
+    `Institution email verified${at}, identity documents checked, and a payment card on file — places on their studies can be paid for.`,
   ][level];
   return (
     <span className={`vlvl vlvl-${level}`} title={why}>

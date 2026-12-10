@@ -91,8 +91,19 @@ function participantStats(apps) {
 // researcher can see their standing without seeing which colleagues voted for them.
 // A former name is the author's own business, so the other names someone publishes under
 // stay on their own copy of the profile and never travel with the public one.
-const publicResearcher = ({ userId, verification, idCheck, endorsements, alsoKnownAs, ...r }) => ({
+const publicResearcher = ({
+  userId, verification, idCheck, endorsements, alsoKnownAs,
+  // Billing is between the researcher and Stripe. Their customer id, the last four
+  // digits of their card and its expiry were being spread onto every public copy of
+  // the profile, because this projection names what to remove rather than what to
+  // keep. What a visitor needs to know is only whether places can be paid for.
+  stripeCustomerId, cardPaymentMethodId, cardLast4, cardBrand, cardExpires,
+  ...r
+}) => ({
   ...r,
+  // Shown as the third rung of the verification ladder: a researcher who can actually
+  // pay is a different proposition to one who merely says they will.
+  canPay: !!cardPaymentMethodId,
   // A request nobody has answered is not a fact about either person yet, so it stays off
   // every copy of the profile but the supervisor's own.
   ...(r.supervising ? { supervising: r.supervising.filter(supervisionAgreed) } : {}),

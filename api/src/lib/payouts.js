@@ -21,6 +21,8 @@
  * path here can be tested without a network or a key.
  */
 
+const { COUNTRY_CODES } = require("./lists");
+
 const API = "https://api.stripe.com/v1";
 
 async function call(key, path, { form, idempotencyKey, http = fetch, method = "POST" } = {}) {
@@ -44,9 +46,35 @@ async function call(key, path, { form, idempotencyKey, http = fetch, method = "P
  * A participant's own account, able to receive money and nothing else.
  * @param country two-letter code; it cannot be changed afterwards, so it is asked for.
  */
+/**
+ * Stripe wants ISO 3166-1 alpha-2 ("GB"); the rest of the site stores the country the
+ * way a person reads it ("United Kingdom"). Converting here rather than at the call
+ * site means every caller can pass whichever it holds — the previous contract said
+ * "two-letter code" and the one caller passed a name, which Stripe rejected as an
+ * unknown country.
+ */
+function countryCode(value) {
+  const given = String(value || "").trim();
+  if (!given) return "";
+  if (/^[A-Za-z]{2}$/.test(given)) return given.toUpperCase();
+  const byName = COUNTRY_CODES[given];
+  if (byName) return byName;
+  // Try a case-insensitive match before giving up, so "united kingdom" works too.
+  const hit = Object.keys(COUNTRY_CODES).find((n) => n.toLowerCase() === given.toLowerCase());
+  return hit ? COUNTRY_CODES[hit] : "";
+}
+
 async function createRecipient({ key, email, country, userId, http }) {
+  const iso = countryCode(country);
+  if (!iso) {
+    const e = new Error(
+      `We don't have a country code for "${country}". Payouts need one to open an account with Stripe — tell us and we'll add it.`
+    );
+    e.status = 400;
+    throw e;
+  }
   const form = new URLSearchParams({
-    country: String(country || "GB").toUpperCase(),
+    country: iso,
     email: String(email || ""),
     "capabilities[transfers][requested]": "true",
     // Stripe hosts the onboarding and collects what it needs.
@@ -156,4 +184,4 @@ function payouts({ key, http } = {}) {
   };
 }
 
-module.exports = { payouts, stubStripe, createRecipient, onboardingLink, accountState, sendReward };
+module.exports = { payouts, stubStripe, countryCode, createRecipient, onboardingLink, accountState, sendReward };

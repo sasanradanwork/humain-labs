@@ -3032,3 +3032,64 @@ test("the card form is set up the way Stripe now requires", async () => {
   assert.ok(!sent[0].body.includes("name="), "no empty name");
   assert.match(sent[0].body, /metadata%5BuserId%5D=u-1/);
 });
+
+test("a payout account is opened with a country code, not a country name", async () => {
+  // The site stores "United Kingdom"; Stripe wants "GB". Passing the name through made
+  // it "UNITED KINGDOM", which Stripe rejects outright — and the only place that showed
+  // was a participant trying to get paid.
+  const { payouts, countryCode } = require("../src/lib/payouts");
+  assert.equal(countryCode("United Kingdom"), "GB");
+  assert.equal(countryCode("gb"), "GB");
+  assert.equal(countryCode("Brazil"), "BR");
+  assert.equal(countryCode("Atlantis"), "", "an unknown country resolves to nothing rather than a guess");
+
+  const sent = [];
+  const pay = payouts({
+    key: "sk_test_pretend",
+    http: async (url, opts) => {
+      sent.push(opts.body || "");
+      return { ok: true, status: 200, json: async () => ({ id: "acct_1" }) };
+    },
+  });
+  await pay.createRecipient({ email: "p@example.com", country: "United Kingdom", userId: "u-1" });
+  assert.match(sent[0], /country=GB/);
+  assert.ok(!/UNITED\+KINGDOM/i.test(sent[0]), "the full name never reaches Stripe");
+
+  // A country we have no code for is refused here, with something a person can act on.
+  await assert.rejects(
+    () => pay.createRecipient({ email: "p@example.com", country: "Atlantis", userId: "u-2" }),
+    (e) => e.status === 400 && /don't have a country code/.test(e.message)
+  );
+});
+
+test("a researcher's card is never published, only whether they can pay", async () => {
+  // publicResearcher names what to remove and spreads the rest, so every field added to
+  // a researcher record is public by default. The billing fields were added later and
+  // went out with everything else.
+  const repo = fresh();
+  const me = await verifiedProfile(repo, "u-leak", { handle: "h-leak" });
+  const raw = await repo.get("researchers", me.id);
+  await repo.upsert("researchers", {
+    ...raw,
+    stripeCustomerId: "cus_secret123",
+    cardPaymentMethodId: "pm_secret123",
+    cardBrand: "visa",
+    cardLast4: "4242",
+    cardExpires: "12/30",
+  });
+
+  const seen = JSON.stringify((await H.publicData({ repo })).json);
+  for (const secret of ["cus_secret123", "pm_secret123", "4242", "12/30"])
+    assert.ok(!seen.includes(secret), `${secret} must not reach a visitor`);
+
+  // What a visitor does get is the one fact they need.
+  const mine = (await H.me({ repo, principal: user("u-leak") })).json.researcher;
+  assert.equal(mine.canPay, true);
+  assert.equal(mine.cardLast4, undefined);
+  assert.equal(mine.stripeCustomerId, undefined);
+
+  // And a researcher with no card says so.
+  const other = await verifiedProfile(repo, "u-nocard", { handle: "h-nocard" });
+  void other;
+  assert.equal((await H.me({ repo, principal: user("u-nocard") })).json.researcher.canPay, false);
+});
