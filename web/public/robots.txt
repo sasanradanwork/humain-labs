@@ -1,0 +1,8 @@
+# HumAIn Labs. Everything public is worth indexing; the signed-in parts are not, and
+# neither is anything that only makes sense with a session behind it.
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /.auth/
+
+Sitemap: https://humainlabs.org/sitemap.xml

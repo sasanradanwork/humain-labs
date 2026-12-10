@@ -937,13 +937,15 @@ test("supervision is asked, not told", async () => {
   const seen = await H.network({ repo, principal: user("u-stu") });
   assert.deepEqual(seen.json.researchers.find((r) => r.id === sup.id).supervising, []);
 
-  // It does show on the student's notifications.
-  assert.equal(seen.json.notifications.length, 1);
-  assert.equal(seen.json.notifications[0].from.name, "Supervisor One");
-  assert.equal(seen.json.notifications[0].role, "PhD student");
+  // It does show on the student's notifications, which ride on /me because both
+  // researchers and participants have a bell and only researchers call network.
+  const bell = async (u) => (await H.me({ repo, principal: user(u) })).json.notifications;
+  const mine = await bell("u-stu");
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].from.name, "Supervisor One");
+  assert.equal(mine[0].role, "PhD student");
   // And on nobody else's.
-  const other = await H.network({ repo, principal: user("u-sup") });
-  assert.equal(other.json.notifications.length, 0);
+  assert.equal((await bell("u-sup")).length, 0);
 
   // Only the person named can answer.
   const nosy = await run(H.respondSupervision, { repo, principal: user("u-sup"), params: { id: sup.id }, body: { action: "accept" } });
@@ -952,7 +954,7 @@ test("supervision is asked, not told", async () => {
   await H.respondSupervision({ repo, principal: user("u-stu"), params: { id: sup.id }, body: { action: "accept" } });
   const now = await H.network({ repo, principal: user("u-stu") });
   assert.equal(now.json.researchers.find((r) => r.id === sup.id).supervising.length, 1);
-  assert.equal(now.json.notifications.length, 0);
+  assert.equal((await bell("u-stu")).length, 0);
 
   // Saving the profile again can't turn the answer back into a request, or forge one.
   await H.putProfile({
@@ -967,7 +969,7 @@ test("supervision is asked, not told", async () => {
   await H.respondSupervision({ repo, principal: user("u-stu"), params: { id: sup.id }, body: { action: "decline" } });
   const after = await H.network({ repo, principal: user("u-stu") });
   assert.deepEqual(after.json.researchers.find((r) => r.id === sup.id).supervising, []);
-  assert.equal(after.json.notifications.length, 0);
+  assert.equal((await bell("u-stu")).length, 0);
   // A declined entry is not quietly asked again on the next save.
   await H.putProfile({
     repo, principal: user("u-sup"),
@@ -2684,4 +2686,156 @@ test("earning and being paid are separate: no bank details yet means owed, never
   assert.ok(b === 409 || b === 201);
   assert.equal((await run(H.payoutState, { repo, principal: user("p2"), pay: null })).json.available, false);
   assert.equal((await run(H.payoutSetup, { repo, principal: user("p2"), body: { returnUrl: "https://x.org/" }, pay: null })).status, 503);
+});
+
+test("the bell says the same thing on the server and in the preview", async () => {
+  // Notifications are derived twice: once on the server for the live site, once in the
+  // browser store for the preview. Two copies of a rule drift, so this runs one set of
+  // records through both and insists they agree.
+  const vm = require("node:vm");
+  const src = fs
+    .readFileSync(path.join(__dirname, "../../web/src/lib/store.js"), "utf8")
+    .replace(/^import .*$/gm, "")
+    .replace(/export (function|const|let) /g, "$1 ");
+  const ctx = { useSyncExternalStore: () => {}, normCountry: (x) => x };
+  vm.runInNewContext(src + ";__out = { pendingForMe, S, AUTH };", ctx);
+
+  const repo = fresh();
+  const me = await verifiedProfile(repo, "u-bell");
+  const study = { id: "s-bell", title: "Bell study", researcherId: me.id, participantsWanted: 3, rewardEach: 10 };
+  await repo.upsert("studies", study);
+  // Participant records are keyed by a hash of the sign-in id, the same way the
+  // handlers key them, or the server would not find the names.
+  const pid = (userId) => "p-" + crypto.createHash("sha256").update(String(userId)).digest("hex").slice(0, 40);
+  const parts = [
+    { id: pid("u-a"), userId: "u-a", name: "Ann Applicant", country: "United Kingdom" },
+    { id: pid("u-b"), userId: "u-b", name: "Ben Backout", country: "United Kingdom" },
+    { id: pid("u-c"), userId: "u-c", name: "Cal Confirmed", country: "United Kingdom" },
+    { id: pid("u-d"), userId: "u-d", name: "Dee Declined", country: "United Kingdom" },
+  ];
+  const apps = [
+    // waiting on the researcher
+    { id: "a-a", studyId: "s-bell", userId: "u-a", stage: 0, appliedAt: "2026-11-01" },
+    // pulled out, researcher hasn't looked
+    { id: "a-b", studyId: "s-bell", userId: "u-b", stage: 1, status: "withdrawn", withdrawnAt: "2026-11-02" },
+    // moved on, participant hasn't looked
+    { id: "a-c", studyId: "s-bell", userId: "u-c", stage: 2, seenStage: 1, stageDates: { 2: "2026-11-03" } },
+    // turned away at eligibility
+    { id: "a-d", studyId: "s-bell", userId: "u-d", stage: 1, status: "withdrawn", withdrawReason: "eligibility", withdrawnAt: "2026-11-04" },
+  ];
+  for (const p of parts) await repo.upsert("participants", p);
+  for (const a of apps) await repo.upsert("applications", a);
+
+  // The preview store, loaded with the same records.
+  const { S, AUTH, pendingForMe } = ctx.__out;
+  S.studies = [study];
+  S.participants = parts;
+  S.applications = apps;
+  S.researchers = [];
+  const kinds = (list) => JSON.stringify(list.map((n) => [n.kind, n.id, n.who || "", n.count || 0, n.study?.title || ""]).sort());
+
+  // As the researcher: one new application and one withdrawal, and nothing of the
+  // participants' own news.
+  AUTH.researcher = { id: me.id };
+  AUTH.participant = null;
+  const serverR = await H.notificationsFor(repo, { userId: "u-bell" }, { researcher: await repo.get("researchers", me.id) });
+  assert.equal(kinds(serverR), kinds(pendingForMe()));
+  assert.deepEqual(serverR.map((n) => [n.kind, n.id, n.count]).sort(), [["applied", "applied:s-bell", 1], ["withdrew", "withdrew:s-bell", 1]]);
+
+  // As a participant who has been moved on.
+  AUTH.researcher = null;
+  AUTH.participant = { userId: "u-c" };
+  const serverC = await H.notificationsFor(repo, { userId: "u-c" }, { participant: await repo.get("participants", pid("u-c")) });
+  assert.equal(kinds(serverC), kinds(pendingForMe()));
+  assert.deepEqual(serverC.map((n) => [n.kind, n.stage]), [["stage", 2]]);
+
+  // As a participant turned away at eligibility.
+  AUTH.participant = { userId: "u-d" };
+  const serverD = await H.notificationsFor(repo, { userId: "u-d" }, { participant: await repo.get("participants", pid("u-d")) });
+  assert.equal(kinds(serverD), kinds(pendingForMe()));
+  assert.deepEqual(serverD.map((n) => n.kind), ["ineligible"]);
+
+  // A pile of applicants is one row, not forty, and it names the newest of them.
+  const crowd = [...apps];
+  for (let i = 0; i < 11; i++) {
+    const uid = `u-crowd-${i}`;
+    await repo.upsert("participants", { id: pid(uid), userId: uid, name: `Crowd ${i}`, country: "United Kingdom" });
+    const a = { id: `a-crowd-${i}`, studyId: "s-bell", userId: uid, stage: 0, appliedAt: `2026-11-${10 + i}` };
+    await repo.upsert("applications", a);
+    crowd.push(a);
+  }
+  S.participants = [...parts, ...crowd.filter((a) => a.id.startsWith("a-crowd")).map((a, i) => ({ id: pid(a.userId), userId: a.userId, name: `Crowd ${i}`, country: "United Kingdom" }))];
+  S.applications = crowd;
+  AUTH.researcher = { id: me.id };
+  AUTH.participant = null;
+  const piled = await H.notificationsFor(repo, { userId: "u-bell" }, { researcher: await repo.get("researchers", me.id) });
+  assert.equal(kinds(piled), kinds(pendingForMe()));
+  const applied = piled.find((n) => n.kind === "applied");
+  assert.equal(applied.count, 12);          // Ann plus the eleven
+  assert.equal(applied.who, "Crowd 10");    // the newest of them
+  assert.equal(piled.filter((n) => n.kind === "applied").length, 1);
+
+  // Waiting on a decision is not dismissible: acting on it is what clears it.
+  await assert.rejects(
+    () => H.dismissNotification({ repo, principal: { userId: "u-bell" }, params: { id: "applied:s-bell" } }),
+    (e) => e.status === 403
+  );
+
+  // Clearing a withdrawal notice clears every withdrawal behind it.
+  await repo.upsert("applications", { id: "a-b2", studyId: "s-bell", userId: "u-b", status: "withdrawn", stage: 1, withdrawnAt: "2026-11-06" });
+  const before = await H.notificationsFor(repo, { userId: "u-bell" }, { researcher: await repo.get("researchers", me.id) });
+  assert.equal(before.find((n) => n.kind === "withdrew").count, 2);
+  const cleared = await H.dismissNotification({ repo, principal: { userId: "u-bell" }, params: { id: "withdrew:s-bell" } });
+  assert.equal(cleared.json.dismissed, 2);
+  const afterW = await H.notificationsFor(repo, { userId: "u-bell" }, { researcher: await repo.get("researchers", me.id) });
+  assert.equal(afterW.filter((n) => n.kind === "withdrew").length, 0);
+
+  // Somebody else's study is not theirs to clear.
+  const them = await verifiedProfile(repo, "u-other", { handle: "h-other" });
+  void them;
+  await assert.rejects(
+    () => H.dismissNotification({ repo, principal: { userId: "u-other" }, params: { id: "withdrew:s-bell" } }),
+    (e) => e.status === 403
+  );
+
+  // Reading clears it, on both sides, and only that one.
+  await H.dismissNotification({ repo, principal: { userId: "u-c" }, params: { id: "stage:s-bell:a-c" } });
+  S.applications = crowd.map((a) => (a.id === "a-c" ? { ...a, seenStage: 2 } : a));
+  AUTH.researcher = null;
+  AUTH.participant = { userId: "u-c" };
+  assert.deepEqual(await H.notificationsFor(repo, { userId: "u-c" }, { participant: await repo.get("participants", pid("u-c")) }), []);
+  // Compared as JSON: the vm context's array has a different prototype.
+  assert.equal(JSON.stringify(pendingForMe()), "[]");
+});
+
+test("the books do not double-charge when the same instruction arrives twice", async () => {
+  // A double-clicked button, a retried function call and a client resending after a
+  // timeout all arrive as the same advance twice. The second must change nothing.
+  const repo = fresh();
+  const me = await verifiedProfile(repo, "u-idem", { handle: "h-idem" });
+  const study = await H.createStudy({
+    repo, principal: user("u-idem"),
+    body: { title: "Charged once", field: "Psychology", country: "United Kingdom", description: "A short task.", criteria: "Adults.", participantsWanted: 2, rewardEach: 20, closesAt: "2027-06-01", eligibilityStart: "2027-01-05", eligibilityEnd: "2027-01-10", experimentStart: "2027-01-12", experimentEnd: "2027-02-01", validationEnd: "2027-02-10", endDate: "2027-02-15" },
+  });
+  const sid = study.json.id;
+  await repo.upsert("applications", { id: "a-idem", studyId: sid, userId: "u-p", stage: 1, consent: true });
+
+  const books = async () => {
+    const { studyMoney } = require("../src/lib/money");
+    return studyMoney(await repo.where("ledger", "studyId", sid), await repo.get("studies", sid));
+  };
+
+  await H.advanceApplication({ repo, principal: user("u-idem"), params: { id: "a-idem" } });
+  const once = await books();
+  assert.equal(once.taken, 1);
+  assert.equal(once.committed, 20);
+
+  // The same held line written again — what a retry of that very call produces.
+  const at = new Date().toISOString();
+  await repo.upsert("ledger", { kind: "held", studyId: sid, applicationId: "a-idem", reward: 2000, fee: 400, at, note: "retry", id: `led:${sid}:a-idem:held` });
+  const twice = await books();
+  assert.equal(twice.taken, 1, "still one place");
+  assert.equal(twice.committed, 20, "and still charged for one place");
+  assert.equal((await repo.where("ledger", "studyId", sid)).filter((e) => e.kind === "held").length, 1, "one held line, not two");
+  void me;
 });

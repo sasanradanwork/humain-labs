@@ -66,6 +66,59 @@ export function computeStats() {
  * same out on the server; this is the demo build's copy.
  */
 export function pendingForMe() {
+  const out = [...supervisionForMe(), ...newsForMe()];
+  return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+
+/**
+ * The preview's copy of notificationsFor on the server: applications waiting on this
+ * researcher or pulled out of, and this participant's own applications moving on or
+ * being turned down. Worked out from the records, never stored.
+ */
+function newsForMe() {
+  const out = [];
+  const me = AUTH.researcher;
+  const p = AUTH.participant;
+  const title = (id) => (S.studies.find((s) => s.id === id) || {}).title || "a study";
+  if (me) {
+    // One row per study, matching notificationsFor on the server.
+    for (const st of S.studies.filter((x) => x.researcherId === me.id)) {
+      const waiting = [], gone = [];
+      for (const a of S.applications.filter((x) => x.studyId === st.id)) {
+        const stage = Number.isInteger(a.stage) ? a.stage : 0;
+        if (a.status === "withdrawn") {
+          if (a.withdrawReason !== "eligibility" && !a.seenEnd) gone.push({ userId: a.userId, at: a.withdrawnAt || "" });
+        } else if (stage === 0) waiting.push({ userId: a.userId, at: a.appliedAt || "" });
+      }
+      const study = { id: st.id, title: st.title };
+      const newest = (list) => list.slice().sort((x, y) => String(y.at).localeCompare(String(x.at)))[0];
+      const nameOf = (e) => (S.participants.find((x) => x.userId === e.userId) || {}).name || "Someone";
+      if (waiting.length) {
+        const n = newest(waiting);
+        out.push({ kind: "applied", id: `applied:${st.id}`, study, count: waiting.length, who: nameOf(n), at: n.at });
+      }
+      if (gone.length) {
+        const n = newest(gone);
+        out.push({ kind: "withdrew", id: `withdrew:${st.id}`, study, count: gone.length, who: nameOf(n), at: n.at });
+      }
+    }
+  }
+
+  if (p) {
+    for (const a of S.applications.filter((x) => x.userId === p.userId)) {
+      const stage = Number.isInteger(a.stage) ? a.stage : 0;
+      const seen = Number.isInteger(a.seenStage) ? a.seenStage : 0;
+      const study = { id: a.studyId, title: title(a.studyId) };
+      if (a.status === "withdrawn" && a.withdrawReason === "eligibility" && !a.seenEnd)
+        out.push({ kind: "ineligible", id: `ineligible:${a.studyId}:${a.id}`, applicationId: a.id, study, at: a.withdrawnAt || "" });
+      else if (a.status !== "withdrawn" && stage > seen)
+        out.push({ kind: "stage", id: `stage:${a.studyId}:${a.id}`, applicationId: a.id, study, stage, at: (a.stageDates || {})[stage] || "" });
+    }
+  }
+  return out;
+}
+
+function supervisionForMe() {
   const me = AUTH.researcher;
   if (!me) return [];
   return S.researchers
@@ -90,7 +143,7 @@ export const byId = (col, id) => S[col].find((x) => x.id === id);
  *
  * An account on its way to a researcher profile counts as a researcher before the profile
  * exists. Without that, the minutes between signing up and saving the profile are spent
- * looking at a participant's menu — "My applications" and "Your details" — which belong to
+ * looking at a participant's menu — "Applications" — which belongs to
  * the other side of the site entirely. The intent is set when someone asks to register as a
  * researcher or opens the profile form, and is cleared when they sign out.
  */

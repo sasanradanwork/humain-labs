@@ -2106,6 +2106,13 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .bell-body p{margin:0 0 2px;font-size:.9rem;line-height:1.45}
 .bell-actions{display:flex;gap:8px;margin-top:8px}
 .bell-actions .btn{padding:6px 12px;font-size:.84rem}
+/* News rows carry a mark instead of a face. The tones are the site's own: blue for
+   somebody arriving, green for progress, grey for an ending — nothing alarming, since
+   not being eligible for one study is ordinary. */
+.bell-mark{flex:0 0 34px;width:34px;height:34px;border-radius:11px;display:grid;place-items:center}
+.bell-mark-in{background:var(--blue-tint);color:var(--blue)}
+.bell-mark-on{background:var(--green-tint);color:var(--green)}
+.bell-mark-out{background:var(--silver-tint);color:var(--silver)}
 .sup-state{color:var(--amber)}
 .sup-state.declined{color:var(--ink-soft)}
 
@@ -2745,3 +2752,10 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .cpick-say{margin:0}
 .cpick-none{margin:0}
 @media (prefers-reduced-motion:reduce){.cpick-opt{transition:none}.cpick-opt:hover{transform:none}}
+
+/* The page that shows when a page breaks. Centred and plain: there is nothing to scan
+   here, only one decision to make. */
+.boundary{max-width:34rem;margin:0 auto;padding:96px 20px;text-align:center}
+.boundary h1{font-size:1.6rem;margin:0 0 12px}
+.boundary p{color:var(--ink-soft);line-height:1.6;margin:0 0 18px}
+.boundary-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:22px}

@@ -7,6 +7,25 @@
 // this study committed, what does it still owe — is a question about one study.
 const PARTITION = { researchers: "id", participants: "id", groups: "id", studies: "id", applications: "studyId", ledger: "studyId", uptime: "id", votes: "id", standings: "id", photos: "id", accounts: "id" };
 const QUERYABLE = new Set(["id", "userId", "researcherId", "studyId", "ownerId", "handle", "groupId", "publicId"]);
+
+/**
+ * A point read needs the partition the document is in, and for most containers that is
+ * the id itself. For the two partitioned by study it is not, and passing the id by
+ * mistake reads an empty partition: Cosmos answers "no such document" rather than
+ * failing, so the caller sees a missing record and says so to the user.
+ *
+ * That is a bug no test can catch, because the in-memory repository has no partitions
+ * to get wrong. So both repositories refuse the call instead, and the mistake surfaces
+ * the first time the line runs rather than the first time it runs in production.
+ */
+function partitionFor(name, id, pk) {
+  const key = PARTITION[name];
+  if (!key) throw new Error(`Unknown container ${name}`);
+  if (key === "id") return pk ?? id;
+  if (pk === undefined || pk === null || pk === "")
+    throw new Error(`Reading ${name} by id needs its ${key} as the partition key — without it Cosmos reads the wrong partition and finds nothing.`);
+  return pk;
+}
 const strip = (d) => { if (!d) return d; const { _rid, _self, _etag, _attachments, _ts, ...rest } = d; return rest; };
 
 function cosmosRepo() {
@@ -60,8 +79,9 @@ function cosmosRepo() {
       return resources.map(strip);
     },
     async get(name, id, pk) {
+      const part = partitionFor(name, id, pk);
       try {
-        const { resource } = await (await c(name)).item(id, pk ?? id).read();
+        const { resource } = await (await c(name)).item(id, part).read();
         return resource ? strip(resource) : null;
       } catch (e) {
         if (e.code === 404) return null;
@@ -73,7 +93,8 @@ function cosmosRepo() {
       return doc;
     },
     async remove(name, id, pk) {
-      try { await (await c(name)).item(id, pk ?? id).delete(); } catch (e) { if (e.code !== 404) throw e; }
+      const part = partitionFor(name, id, pk);
+      try { await (await c(name)).item(id, part).delete(); } catch (e) { if (e.code !== 404) throw e; }
     },
   };
 }
@@ -87,10 +108,10 @@ function memoryRepo(seed = {}) {
     data,
     async all(name) { return [...data[name].values()].map(clone); },
     async where(name, field, value) { return [...data[name].values()].filter((d) => d[field] === value).map(clone); },
-    async get(name, id) { return clone(data[name].get(id)); },
+    async get(name, id, pk) { partitionFor(name, id, pk); return clone(data[name].get(id)); },
     async upsert(name, doc) { data[name].set(doc.id, clone(doc)); return doc; },
-    async remove(name, id) { data[name].delete(id); },
+    async remove(name, id, pk) { partitionFor(name, id, pk); data[name].delete(id); },
   };
 }
 
-module.exports = { cosmosRepo, memoryRepo, PARTITION };
+module.exports = { cosmosRepo, memoryRepo, PARTITION, partitionFor };

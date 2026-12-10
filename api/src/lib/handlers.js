@@ -206,7 +206,6 @@ async function network({ repo, principal, now = Date.now() }) {
   const openStudies = allStudies.filter((s) => rIds.get(s.researcherId)?.verified && isOpen(s)).length;
   return ok({
     researchers: researchers.map((r) => researcherFor(r, me.id)), groups, myStudies,
-    notifications: await pendingSupervision(repo, me),
     baseline: await monthlyBaseline(repo, researchers.filter((r) => r.verified), now),
     stats: {
       total: applications.length, byCountry, byStudy,
@@ -249,6 +248,7 @@ async function me({ repo, principal }) {
     researcher: r ? { ...publicResearcher(r), alsoKnownAs: r.alsoKnownAs || [], supervising: r.supervising || [] } : null,
     participant: p ? publicParticipant(p) : null,
     stats,
+    notifications: await notificationsFor(repo, principal, { researcher: r, participant: p }),
   });
   const fresh = renewal(principal);
   return fresh ? { ...res, cookie: fresh } : res;
@@ -619,6 +619,105 @@ async function respondSupervision({ repo, principal, params, body }) {
  * rather than kept as its own list, so a notification can't outlive what it is about: a
  * supervisor who deletes their profile or drops the entry takes the request with them.
  */
+/**
+ * What is waiting on whoever is signed in.
+ *
+ * Worked out from the records rather than kept as a feed, so nothing can outlive what
+ * it is about: withdraw an application and its notification goes with it. That also
+ * means there is no list to fall out of step with the thing it describes.
+ *
+ * Two fields carry what cannot be derived — whether somebody has *seen* a change.
+ * `seenStage` is the stage a participant has acknowledged, and `seenEnd` marks a
+ * researcher as having noticed a withdrawal. Both live on the application itself.
+ */
+async function notificationsFor(repo, principal, { researcher, participant } = {}) {
+  const out = [];
+  if (researcher) out.push(...(await pendingSupervision(repo, researcher)));
+
+  if (researcher) {
+    // One row per study, not per applicant. A study that attracts forty people should
+    // not bury everything else in the bell, and the researcher acts on the pile anyway.
+    const studies = (await repo.where("studies", "researcherId", researcher.id)) || [];
+    for (const st of studies) {
+      const waiting = [], gone = [];
+      for (const a of await repo.where("applications", "studyId", st.id)) {
+        const stage = Number.isInteger(a.stage) ? a.stage : 0;
+        if (a.status === "withdrawn") {
+          if (a.withdrawReason !== "eligibility" && !a.seenEnd) gone.push({ userId: a.userId, at: a.withdrawnAt || "" });
+        } else if (stage === 0) waiting.push({ userId: a.userId, at: a.appliedAt || "" });
+      }
+      const study = { id: st.id, title: st.title };
+      // The newest name stands for the group, so one applicant still reads as a person.
+      const newest = (list) => list.slice().sort((x, y) => String(y.at).localeCompare(String(x.at)))[0];
+      const nameOf = async (e) => ((await repo.get("participants", participantId(e.userId))) || {}).name || "Someone";
+      if (waiting.length) {
+        const n = newest(waiting);
+        out.push({ kind: "applied", id: `applied:${st.id}`, study, count: waiting.length, who: await nameOf(n), at: n.at });
+      }
+      if (gone.length) {
+        const n = newest(gone);
+        out.push({ kind: "withdrew", id: `withdrew:${st.id}`, study, count: gone.length, who: await nameOf(n), at: n.at });
+      }
+    }
+  }
+
+  if (participant) {
+    // The participant's own applications: moved on, or turned down at eligibility.
+    for (const a of await repo.where("applications", "userId", principal.userId)) {
+      const st = await repo.get("studies", a.studyId);
+      if (!st) continue;
+      const study = { id: st.id, title: st.title };
+      const stage = Number.isInteger(a.stage) ? a.stage : 0;
+      const seen = Number.isInteger(a.seenStage) ? a.seenStage : 0;
+      if (a.status === "withdrawn" && a.withdrawReason === "eligibility" && !a.seenEnd) {
+        out.push({ kind: "ineligible", id: `ineligible:${st.id}:${a.id}`, applicationId: a.id, study, at: a.withdrawnAt || "" });
+      } else if (a.status !== "withdrawn" && stage > seen) {
+        out.push({ kind: "stage", id: `stage:${st.id}:${a.id}`, applicationId: a.id, study, stage,
+          stageName: STAGES[stage] || "", at: (a.stageDates || {})[stage] || "" });
+      }
+    }
+  }
+  return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+
+/**
+ * Mark one notification as seen. Only the person it belongs to may, and marking is
+ * all it does — nothing about the application itself changes.
+ */
+async function dismissNotification({ repo, principal, params }) {
+  if (!principal) throw new HttpError(401, "Sign in to dismiss a notification.");
+  // "<kind>:<studyId>" for the grouped rows, "<kind>:<studyId>:<applicationId>" for the
+  // rest. The study always travels with it, because applications are partitioned on it
+  // and a point read without it finds nothing.
+  const [kind, studyId, appId] = String(params.id || "").split(":");
+  // Said plainly rather than as a 404: the notification is real, it just isn't the sort
+  // that goes away by being read.
+  if (kind === "applied")
+    throw new HttpError(403, "An application waiting on you clears when you accept or turn it down.");
+  if (!["withdrew", "stage", "ineligible"].includes(kind)) throw new HttpError(404, "There's nothing by that name to dismiss.");
+
+  // A withdrawal notice stands for a whole study, so clearing it clears everything it
+  // stood for. Applications waiting on a decision are not dismissible at all: they go
+  // when they are acted on, which is the only thing that makes them stop mattering.
+  if (kind === "withdrew") {
+    const study = studyId && (await repo.get("studies", studyId));
+    if (!study) throw new HttpError(404, "There's nothing by that name to dismiss.");
+    const me = await myResearcher(repo, principal);
+    if (!me || study.researcherId !== me.id) throw new HttpError(403, "That notification isn't yours.");
+    const pile = (await repo.where("applications", "studyId", study.id))
+      .filter((a) => a.status === "withdrawn" && a.withdrawReason !== "eligibility" && !a.seenEnd);
+    for (const a of pile) await repo.upsert("applications", { ...a, seenEnd: true });
+    return ok({ id: params.id, dismissed: pile.length });
+  }
+
+  const a = appId && studyId && (await repo.get("applications", appId, studyId));
+  if (!a) throw new HttpError(404, "There's nothing by that name to dismiss.");
+  if (a.userId !== principal.userId) throw new HttpError(403, "That notification isn't yours.");
+  if (kind === "stage") await repo.upsert("applications", { ...a, seenStage: Number.isInteger(a.stage) ? a.stage : 0 });
+  else await repo.upsert("applications", { ...a, seenEnd: true });
+  return ok({ id: params.id, dismissed: 1 });
+}
+
 async function pendingSupervision(repo, me) {
   const researchers = await repo.all("researchers");
   return researchers
@@ -1678,9 +1777,21 @@ async function advanceApplication({ repo, principal, params, pay, now = Date.now
 }
 
 /** One line in the book. Entries are only ever added, never changed or removed. */
+/**
+ * Write one line in a study's books.
+ *
+ * The id is the study, the application and the kind — and deliberately not the time.
+ * Each application is held once, released once, returned once and paid once, so that
+ * triple already names the line uniquely, and writing it twice overwrites rather than
+ * adds. That matters because the second write is not hypothetical: a double-clicked
+ * button, a retried function call or a client resending after a timeout all arrive as
+ * the same instruction twice. With the time in the id they became two lines, and since
+ * the places count is a set of application ids it still read as one place — so the
+ * study looked right while the researcher was charged twice.
+ */
 async function addEntry(repo, fields) {
   const row = entry(fields);
-  await repo.upsert("ledger", { ...row, id: `led:${row.studyId}:${row.applicationId}:${row.kind}:${row.at}` });
+  await repo.upsert("ledger", { ...row, id: `led:${row.studyId}:${row.applicationId}:${row.kind}` });
   return row;
 }
 // Reject at eligibility: the participant is withdrawn and does not proceed.
@@ -2093,7 +2204,7 @@ async function contactSend({ body, mailer, now = Date.now() }) {
 }
 
 module.exports = {
-  contactSend, studyForecast, studyMoneyView,
+  contactSend, studyForecast, studyMoneyView, dismissNotification, notificationsFor,
   payoutState, payoutSetup, payoutSweep, payEarned,
   idStart, identityEvent,
   publicData, network, me, verifyStart, verifyConfirm, fetchScholar, rorSearch, putProfile, createGroup, updateGroup, deleteGroup,

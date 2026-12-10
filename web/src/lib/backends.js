@@ -329,6 +329,32 @@ function docBackend(store, kind) {
      * The supervised researcher's answer. Mirrors respondSupervision on the server: only
      * the person named can give it, and only about an entry that names them.
      */
+    /**
+     * Mark one piece of news as read. A withdrawal notice stands for a whole study, so
+     * clearing it clears every withdrawal behind it. Applications waiting on a decision
+     * are not dismissible: acting on them is what clears them.
+     */
+    async dismissNotification(id) {
+      const [kind, studyId, appId] = String(id || "").split(":");
+      if (kind === "applied") throw new UserError("An application waiting on you clears when you accept or turn it down.");
+      if (!["withdrew", "stage", "ineligible"].includes(kind)) throw new UserError("There's nothing by that name to dismiss.");
+      if (kind === "withdrew") {
+        const study = S.studies.find((x) => x.id === studyId);
+        if (!study) throw new UserError("There's nothing by that name to dismiss.");
+        const me = mine();
+        if (!me || study.researcherId !== me.id) throw new UserError("That notification isn't yours.");
+        for (const a of S.applications.filter((a) => a.studyId === study.id && a.status === "withdrawn" && a.withdrawReason !== "eligibility" && !a.seenEnd))
+          await store.put("applications", { ...a, seenEnd: true });
+        await self.after();
+        return;
+      }
+      const a = S.applications.find((x) => x.id === appId);
+      if (!a) throw new UserError("There's nothing by that name to dismiss.");
+      if (!session || a.userId !== session.userId) throw new UserError("That notification isn't yours.");
+      if (kind === "stage") await store.put("applications", { ...a, seenStage: Number.isInteger(a.stage) ? a.stage : 0 });
+      else await store.put("applications", { ...a, seenEnd: true });
+      await self.after();
+    },
     async answerSupervision(supervisorId, action) {
       const me = needResearcher();
       const sup = S.researchers.find((r) => r.id === supervisorId);
@@ -952,11 +978,11 @@ function azureBackend() {
       AUTH.researcher = d.researcher;
       AUTH.participant = d.participant || null;
       AUTH.stats = d.stats || null;
+      S.notifications = d.notifications || [];
       if (AUTH.researcher) {
         const n = await api("GET", "network");
         S.researchers = n.researchers;
-        S.notifications = n.notifications || [];
-      if (n.baseline) S.baseline = n.baseline;
+        if (n.baseline) S.baseline = n.baseline;
         S.groups = n.groups;
         S.stats = n.stats;
         S.myApps = [];
@@ -969,7 +995,6 @@ function azureBackend() {
           ...(n.myStudies || []).filter((x) => !publicIds.has(x.id)),
         ];
       } else {
-        S.notifications = [];
         S.studies = publicStudies;
         // Profiles set to public, same as the public group pages beside them.
         S.researchers = publicResearchers;
@@ -1056,6 +1081,10 @@ function azureBackend() {
       const r = await api("POST", "researchers/" + encodeURIComponent(researcherId) + "/endorse", { year });
       await self.after();
       return r;
+    },
+    async dismissNotification(id) {
+      await api("POST", "notifications/" + encodeURIComponent(id) + "/seen");
+      await self.after();
     },
     async answerSupervision(supervisorId, action) {
       await api("POST", "researchers/" + encodeURIComponent(supervisorId) + "/supervision", { action });
