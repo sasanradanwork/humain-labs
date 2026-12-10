@@ -346,7 +346,12 @@ function Payouts() {
     try {
       if (what === "sweep") {
         const out = await backend.sweepPayouts();
-        toast(out.sent ? `Sent ${gbp(out.paid)} to your account.` : "Nothing waiting to send.");
+        // No "nothing to send" branch here any more. It used to fire whenever the
+        // server returned zero, which it did for several quite different reasons —
+        // details not finished, no account, Stripe unreachable — and it reported all
+        // of them as an empty balance while the page showed money waiting. The server
+        // now refuses with the actual reason, and the catch below shows it.
+        toast(`Withdrew ${gbp(out.paid)} — on its way to your account.`);
       } else {
         const out = await backend.setupPayouts(location.href);
         // Stripe hosts the form. In the preview there is nowhere to go, so it just
