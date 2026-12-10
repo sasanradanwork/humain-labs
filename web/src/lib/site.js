@@ -7,6 +7,7 @@ export const SITE = {
   address: "[Registered office address]",
   linkedin: "https://www.linkedin.com/company/humainlabs",
   x: "https://x.com/HumAInLabsltd",
+  instagram: "https://www.instagram.com/humainlabs",
   contactEmail: "partners@humainlabs.org",
   reportEmail: "info@humainlabs.org",
   privacyEmail: "privacy@humain.example",

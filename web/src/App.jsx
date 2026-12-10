@@ -28,12 +28,12 @@ const accountTag = () => (AUTH.researcher ? "Researcher" : AUTH.participant ? "P
 
 const NAV = {
   guest: [["home", "Home"], ["studies", "Studies"], ["researchers", "Researchers"], ["groups", "Groups"], ["reach", "Reach"]],
-  participant: [["home", "Home"], ["studies", "Studies"], ["researchers", "Researchers"], ["groups", "Groups"], ["reach", "Reach"], ["mine", "My applications"], ["participant", "Your details"]],
-  researcher: [["home", "Home"], ["studies", "Studies"], ["researchers", "Researchers"], ["groups", "Groups"], ["reach", "Reach"], ["profile", "Profile"]],
+  participant: [["home", "Home"], ["studies", "Studies"], ["researchers", "Researchers"], ["groups", "Groups"], ["reach", "Reach"], ["mine", "Applications"]],
+  researcher: [["home", "Home"], ["studies", "Studies"], ["researchers", "Researchers"], ["groups", "Groups"], ["reach", "Reach"]],
 };
 const TITLES = {
   about: "About", auth: "Sign in or register", home: "Research needs people", studies: "Open studies", researchers: "Researchers",
-  groups: "Research groups", reach: "Global reach", mine: "My applications", profile: "Your profile",
+  groups: "Research groups", reach: "Global reach", mine: "Your applications", profile: "Your profile",
   terms: "Terms and conditions", privacy: "Privacy policy", participant: "Your details", status: "Status",
   help: "Help and contact",
 };
@@ -491,6 +491,9 @@ export default function App() {
             <a href="#/status">Status</a>
             <a className="footer-social" href={SITE.linkedin} target="_blank" rel="noreferrer" aria-label="HumAIn Labs on LinkedIn" title="LinkedIn">
               <Icon.linkedin />
+            </a>
+            <a className="footer-social" href={SITE.instagram} target="_blank" rel="noreferrer" aria-label="HumAIn Labs on Instagram" title="Instagram">
+              <Icon.instagram />
             </a>
             <a className="footer-social" href={SITE.x} target="_blank" rel="noreferrer" aria-label="HumAIn Labs on X" title="X">
               <Icon.xcom />

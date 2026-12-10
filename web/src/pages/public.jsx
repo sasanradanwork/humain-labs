@@ -1,4 +1,4 @@
-// Home, Studies, Reach, My applications, About and the sign-in / register page.
+// Home, Studies, Reach, Your applications, About and the sign-in / register page.
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { StepArt } from "../components/stepart.jsx";
@@ -690,7 +690,7 @@ export function MyApplications({ onWithdraw }) {
       <div className="wrap">
         <div className="intro">
           <div>
-            <h1>My applications</h1>
+            <h1>Your applications</h1>
           </div>
         </div>
         <div className="empty">
@@ -709,7 +709,7 @@ export function MyApplications({ onWithdraw }) {
     <div className="wrap">
       <div className="intro">
         <div>
-          <h1>My applications</h1>
+          <h1>Your applications</h1>
           <p className="soft">Studies you've applied to.</p>
         </div>
       </div>
