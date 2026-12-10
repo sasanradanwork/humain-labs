@@ -3322,3 +3322,46 @@ test("payout setup can be started over, and the money survives it", async () => 
   // With nothing set up, there is nothing to reset.
   assert.equal((await run(H.payoutReset, { repo, principal: user("p-nothing") })).status, 403);
 });
+
+test("a participant is never asked for a business website", async () => {
+  // Stripe requires a web presence before it enables transfers. Left empty it asks the
+  // person for their "business website" — the business question a participant kept
+  // being shown and cannot sensibly answer. Reading their account back showed this was
+  // the only business-shaped requirement left once entity_type was set.
+  const { payouts } = require("../src/lib/payouts");
+  const sent = [];
+  const pay = payouts({
+    key: "sk_test_pretend",
+    http: async (url, opts) => {
+      sent.push(JSON.parse(opts.body || "{}"));
+      return { ok: true, status: 200, json: async () => ({ id: "acct_1" }) };
+    },
+  });
+
+  await pay.createRecipient({ email: "p@example.com", name: "Pat Person", country: "United Kingdom", userId: "u-1", siteUrl: "https://humainlabs.org" });
+  const body = sent[0];
+  // defaults.profile, not identity.business_details — passing url there now fails.
+  assert.equal(body.defaults.profile.url, "https://humainlabs.org");
+  assert.match(body.defaults.profile.product_description, /research studies/i);
+  assert.equal(body.identity.business_details, undefined, "nothing is claimed about a business");
+  assert.equal(body.identity.entity_type, "individual");
+
+  // Without a site to name, the description still answers what the account is for.
+  await pay.createRecipient({ email: "q@example.com", name: "Sam Other", country: "United Kingdom", userId: "u-2" });
+  assert.equal(sent[1].defaults.profile.url, undefined, "no made-up address");
+  assert.ok(sent[1].defaults.profile.product_description);
+});
+
+test("the site's address is taken from the page the participant returns to", async () => {
+  // So it is right on every deployment without a separate setting to keep in step.
+  const repo = fresh();
+  await H.putParticipant({ repo, principal: user("u-site"), body: { name: "Pat Person", email: "pat@example.com", age: 30, country: "United Kingdom" } });
+  const seen = [];
+  const pay = {
+    async createRecipient(args) { seen.push(args); return { id: "acct_1" }; },
+    async onboardingLink() { return { url: "https://connect.stripe.com/x" }; },
+    async accountState() { return { id: "acct_1", entityType: "individual", ready: false, submitted: false, needs: [], disabled: null }; },
+  };
+  await H.payoutSetup({ repo, principal: user("u-site"), body: { returnUrl: "https://humainlabs.org/#/participant?tab=pay" }, pay });
+  assert.equal(seen[0].siteUrl, "https://humainlabs.org", "the origin, not the whole page");
+});

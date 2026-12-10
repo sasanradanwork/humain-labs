@@ -87,7 +87,7 @@ function splitName(name) {
   return { given_name: parts[0], surname: parts.slice(1).join(" ") };
 }
 
-async function createRecipient({ key, email, name, country, userId, attempt = 0, http }) {
+async function createRecipient({ key, email, name, country, userId, siteUrl, attempt = 0, http }) {
   const iso = countryCode(country);
   if (!iso) {
     const e = new Error(
@@ -125,6 +125,18 @@ async function createRecipient({ key, email, name, country, userId, attempt = 0,
     // payouts, so this site never holds anyone's bank details.
     dashboard: "express",
     defaults: {
+      // Who the account trades as, answered on the participant's behalf.
+      //
+      // Stripe requires a web presence before it will enable transfers, and left empty
+      // it asks the person for their "business website" — which is the business
+      // question a participant kept being shown, and one they cannot sensibly answer.
+      // The honest answer is this platform: taking part in studies here is the whole
+      // of what the account does, so saying so removes the question rather than
+      // passing it to someone who has no website to give.
+      profile: {
+        ...(siteUrl ? { url: siteUrl } : {}),
+        product_description: "Receives payment for taking part in research studies on HumAIn Labs.",
+      },
       responsibilities: {
         // The platform's, both of them. Participants are being paid for their time;
         // they should not be carrying this platform's fees or absorbing its losses.

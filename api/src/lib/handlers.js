@@ -2402,6 +2402,16 @@ async function payoutState({ repo, principal, pay }) {
  * Start, or pick up, setting up payouts. Safe to call again: a participant who
  * half-finished gets a fresh link onto the same account rather than a second one.
  */
+/** The site's own address, from a URL on it. Used to answer Stripe's web-presence
+ * requirement on a participant's behalf. */
+function siteOrigin(url) {
+  try {
+    return new URL(String(url)).origin;
+  } catch {
+    return "";
+  }
+}
+
 async function payoutSetup({ repo, principal, body, pay }) {
   const me = await mustBeParticipant(repo, principal);
   if (!pay) throw new HttpError(503, PAYOUTS_OFF);
@@ -2436,6 +2446,9 @@ async function payoutSetup({ repo, principal, body, pay }) {
     if (!id) {
       const made = await pay.createRecipient({
         email: me.email, name: me.name, country: me.country, userId: principal.userId, attempt,
+        // Where they took part, taken from the page they will come back to, so this
+        // needs no separate configuration and is right on every deployment.
+        siteUrl: siteOrigin(back),
       });
       id = made.id;
       // Written down before they are sent anywhere: if the tab dies on the way, they
