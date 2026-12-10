@@ -254,6 +254,29 @@ async function updateProfile({ key, accountId, siteUrl, http }) {
   return { profile };
 }
 
+/**
+ * A short-lived key letting the participant's browser render Stripe's own onboarding
+ * form inside this site, instead of being sent to Stripe to fill it in.
+ *
+ * The questions do not change — name, address, date of birth, bank details, accepting
+ * Stripe's terms are the legal floor for paying a person, and no amount of UI removes
+ * them. What changes is where they are asked. Being bounced to a Stripe URL in the
+ * middle of withdrawing £20 reads like the money has left the building.
+ *
+ * Account sessions are on v1 and form-encoded; only the accounts API moved to v2.
+ *
+ * A session is single-use and expires in minutes, so it is never stored and never
+ * reused: the browser asks for a fresh one each time Connect.js wants one.
+ */
+async function accountSession({ key, accountId, http }) {
+  const form = new URLSearchParams({
+    account: String(accountId || ""),
+    "components[account_onboarding][enabled]": "true",
+  });
+  const s = await call(key, "/account_sessions", { form, http });
+  return { clientSecret: s.client_secret, expiresAt: s.expires_at || 0 };
+}
+
 /** Where an account has got to. Asked after onboarding, and on account.updated. */
 async function accountState({ key, accountId, http }) {
   // Indexed array parameters, not a comma-separated list. Getting this wrong does not
@@ -339,6 +362,10 @@ function stubStripe() {
     },
     // Records what was set so a test can assert the repair happened, rather than only
     // that it was attempted.
+    // No Stripe to talk to, so the page falls back to its own simple panel.
+    async accountSession() {
+      return { clientSecret: "", expiresAt: 0, stub: true };
+    },
     async updateProfile({ accountId, siteUrl }) {
       const a = accounts.get(accountId);
       const profile = profileFor(siteUrl);
@@ -372,7 +399,9 @@ function payouts({ key, http } = {}) {
     onboardingLink: (a) => onboardingLink({ ...a, key, http }),
     accountState: (a) => accountState({ ...a, key, http }),
     sendReward: (a) => sendReward({ ...a, key, http }),
+    updateProfile: (a) => updateProfile({ ...a, key, http }),
+    accountSession: (a) => accountSession({ ...a, key, http }),
   };
 }
 
-module.exports = { payouts, stubStripe, countryCode, createRecipient, onboardingLink, accountState, sendReward, updateProfile, profileFor, V2_ACCOUNT_FIELDS, fieldPaths, unknownFields };
+module.exports = { payouts, stubStripe, countryCode, createRecipient, onboardingLink, accountState, sendReward, updateProfile, accountSession, profileFor, V2_ACCOUNT_FIELDS, fieldPaths, unknownFields };

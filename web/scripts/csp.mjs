@@ -28,18 +28,23 @@ const styles = [...new Set(hashesOf("style"))];
 const policy = [
   "default-src 'self'",
   // 'self' covers the two vendored map files; the hashes cover what is inlined.
-  // js.stripe.com is the one script fetched from anywhere else, and only when a
-  // researcher is adding a card: it puts the card fields in a frame Stripe owns so
-  // the number never reaches this site.
-  `script-src 'self' https://js.stripe.com ${scripts.join(" ")}`,
+  //
+  // Two Stripe scripts are fetched from elsewhere, each only when someone is in the
+  // middle of the thing it is for. js.stripe.com puts a researcher's card fields in a
+  // frame Stripe owns, so the number never reaches this site. connect-js.stripe.com
+  // does the same for a participant's payout details: Stripe has to establish who it
+  // is paying, and its form asks inside this page rather than on a Stripe URL, so the
+  // identity data never passes through here either.
+  `script-src 'self' https://js.stripe.com https://connect-js.stripe.com ${scripts.join(" ")}`,
   `style-src 'self' ${styles.join(" ")}`,
   "font-src 'self'",
   // data: is how the favicon and generated images are carried; blob: is for downloads.
   "img-src 'self' data: blob:",
-  // The card is sent straight from that frame to Stripe.
-  "connect-src 'self' https://api.stripe.com",
-  // Stripe collects card details in its own frame, and nothing else may frame us.
-  "frame-src https://js.stripe.com https://hooks.stripe.com",
+  // The card, and a participant's details, go straight from those frames to Stripe.
+  // The embedded form also fetches its own assets and uploads identity documents.
+  "connect-src 'self' https://api.stripe.com https://connect-js.stripe.com https://files.stripe.com https://merchant-ui-api.stripe.com",
+  // Stripe collects card and identity details in its own frames; nothing may frame us.
+  "frame-src https://js.stripe.com https://hooks.stripe.com https://connect-js.stripe.com",
   "form-action 'self'",
   "frame-ancestors 'none'",
   "base-uri 'none'",

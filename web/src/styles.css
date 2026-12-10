@@ -2789,3 +2789,23 @@ header .who-name{border-radius:12px}
 .btn-link:disabled{cursor:default;opacity:.5}
 .acct-have{font-size:1.02rem}
 .acct-brand{text-transform:capitalize}
+
+/* Stripe's payout form, shown in the page instead of sending somebody to Stripe.
+   The frame sizes itself, so this only gives it room and keeps it inside the card. */
+.pay-embed {
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+.pay-embed > div {
+  min-height: 120px;
+}
+.pay-embed .pay-do {
+  margin-top: 12px;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+}

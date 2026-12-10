@@ -495,7 +495,11 @@ test("every endpoint guards itself, because the platform no longer does", () => 
   for (const name of routed) {
     if (open[name]) continue;
     const b = body(name);
-    if (!/needUser\(|needResearcher\(|needParticipant\(|ownApplication\(|voterKey\(|principal\.userId/.test(b)) unguarded.push(name);
+    // mustBeParticipant throws 403 for anyone without participant details, so it is a
+    // guard. It was missing here, and payoutState only passed because it happens to
+    // touch principal.userId as well — a detector that misses a real guard will one day
+    // pass an endpoint that has none.
+    if (!/needUser\(|needResearcher\(|needParticipant\(|mustBeParticipant\(|ownApplication\(|voterKey\(|principal\.userId/.test(b)) unguarded.push(name);
   }
   assert.deepEqual(unguarded, [], "these endpoints check nobody: " + unguarded.join(", "));
 
@@ -3786,4 +3790,26 @@ test("no address printed on the site points at a domain that cannot receive mail
   // And the one placeholder that cannot be guessed is still marked, so it is not
   // mistaken for a real value.
   assert.match(src, /\[Registered office address\]/, "the registered office is still to fill in");
+});
+
+test("every call the handlers make on the payout service exists on the real one", () => {
+  // The stub carried updateProfile and the real wrapper did not, so the account repair
+  // ran in every test and silently skipped on the one deployment that has a Stripe key.
+  // A guard of the form `typeof pay.x === "function"` hides exactly this, so the two
+  // shapes are compared instead of trusted.
+  const { payouts, stubStripe } = require("../src/lib/payouts");
+  const real = payouts({ key: "sk_test_pretend" });
+  const stub = stubStripe();
+  const src = fs.readFileSync(path.join(__dirname, "../src/lib/handlers.js"), "utf8");
+
+  const called = [...new Set([...src.matchAll(/\bpay\.([a-zA-Z]+)\s*\(/g)].map((m) => m[1]))];
+  assert.ok(called.length >= 4, "found the calls to check");
+  for (const name of called) {
+    assert.equal(typeof real[name], "function", `payouts() is missing ${name}`);
+  }
+  // And anything the stub answers must be answerable for real, or a test proves nothing.
+  for (const name of Object.keys(stub)) {
+    if (typeof stub[name] !== "function" || name === "profileOf" || name === "markUnfinished") continue;
+    assert.equal(typeof real[name], "function", `only the stub has ${name}`);
+  }
 });

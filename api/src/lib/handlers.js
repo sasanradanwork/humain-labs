@@ -2663,6 +2663,36 @@ async function payoutState({ repo, principal, pay }) {
 }
 
 /**
+ * The key the page needs to show Stripe's onboarding form inside this site.
+ *
+ * Researchers get a card form on the page because money moves from them: Stripe takes
+ * a card and that is the transaction. A participant is being paid, so Stripe has to
+ * establish who they are before it will send money — name, address, date of birth,
+ * bank details, their agreement to Stripe's terms. Those questions cannot be collected
+ * on this site's own form and handed over; that is the platform taking on identity
+ * checks it is not registered to do.
+ *
+ * What it can do is ask them here rather than somewhere else. This hands the browser a
+ * single-use session so Stripe renders its own form in the page.
+ *
+ * A fresh session every call, never stored: they are single-use and expire in minutes.
+ */
+async function payoutSession({ repo, principal, pay }) {
+  const me = await mustBeParticipant(repo, principal);
+  if (!pay) throw new HttpError(503, PAYOUTS_OFF);
+  if (!me.stripeAccountId) throw new HttpError(409, "Start setting up payouts first.");
+  if (typeof pay.accountSession !== "function") return ok({ clientSecret: "", embedded: false });
+  try {
+    const s = await pay.accountSession({ accountId: me.stripeAccountId });
+    // No secret back means this deployment cannot embed. Saying so plainly lets the
+    // page offer the hosted form instead of showing an empty box.
+    return ok({ clientSecret: s.clientSecret || "", embedded: !!s.clientSecret, publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || "" });
+  } catch (e) {
+    throw fromStripe(e, "Stripe wouldn't start the payout form");
+  }
+}
+
+/**
  * Start, or pick up, setting up payouts. Safe to call again: a participant who
  * half-finished gets a fresh link onto the same account rather than a second one.
  */
@@ -2932,7 +2962,7 @@ module.exports = {
   // Exported so the projection can be tested directly: what must never leave the server
   // is worth a test that does not depend on routing.
   publicResearcher, PUBLIC_RESEARCHER_FIELDS,
-  stripeEvent, payoutsReadyFrom, returnPlace, claimPlace, contactTo,
+  stripeEvent, payoutsReadyFrom, returnPlace, claimPlace, contactTo, payoutSession,
   contactSend, studyForecast, studyMoneyView, dismissNotification, notificationsFor,
   billingState, billingSetup, billingConfirm, billingForget, exportMyData,
   payoutState, payoutSetup, payoutSweep, payoutReset, payEarned,

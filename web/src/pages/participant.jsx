@@ -1,5 +1,5 @@
 // Participant details: set up once after registering, then used for every application.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChoiceField, CountryField, MultiPick } from "../components/fields.jsx";
 import { EDUCATION, EMPLOYMENT, LANGUAGES, SEX } from "../lib/eligibility.js";
 import { ChangePassword } from "../components/account.jsx";
@@ -8,6 +8,7 @@ import { plural } from "../lib/util.js";
 import { gbp } from "../lib/money.js";
 import { Field, Form, SubmitButton, navigate, useUI } from "../lib/ui.jsx";
 import { IdCheckPanel } from "../components/idcheck.jsx";
+import { loadConnect } from "../lib/connectjs.js";
 
 // Applying is locked until the email on the details has been confirmed with a code.
 const emailConfirmed = (p) => !!p && p.emailVerified?.email === p.email;
@@ -320,6 +321,61 @@ function Payouts() {
   const { backend, toast } = useUI();
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
+  // The hosted form's address, kept only so there is somewhere to go if the form
+  // cannot be shown here.
+  const [hosted, setHosted] = useState("");
+  const [inPage, setInPage] = useState(false);
+  const mount = useRef(null);
+
+  /**
+   * Show Stripe's own onboarding form inside this page.
+   *
+   * True if it is up. False means it could not be — no key, an older deployment, a
+   * blocked script — and the caller falls back to the hosted form rather than leaving
+   * somebody looking at an empty box. The questions are the same either way; this only
+   * decides whether answering them happens here or on a Stripe address.
+   */
+  const openInPage = async () => {
+    if (typeof backend.payoutSession !== "function") return false;
+    let first;
+    try {
+      first = await backend.payoutSession();
+    } catch {
+      return false;
+    }
+    if (!first || !first.embedded || !first.clientSecret || !first.publishableKey) return false;
+    try {
+      const connect = await loadConnect({
+        publishableKey: first.publishableKey,
+        // Stripe asks again when a session expires, so each call fetches a new one.
+        // The first is already in hand, so it is spent before asking for another.
+        fetchSecret: (() => {
+          let used = false;
+          return async () => {
+            if (!used) {
+              used = true;
+              return first.clientSecret;
+            }
+            return (await backend.payoutSession()).clientSecret;
+          };
+        })(),
+      });
+      const form = connect.create("account-onboarding");
+      // Stripe tells us when they close the form; that is the moment to re-read where
+      // the account stands, so the panel shows Withdraw rather than Set up.
+      if (typeof form.setOnExit === "function") form.setOnExit(() => { setInPage(false); look(); });
+      setInPage(true);
+      // After the state change, so the container exists to mount into.
+      requestAnimationFrame(() => {
+        if (mount.current) {
+          mount.current.replaceChildren(form);
+        }
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const look = async () => {
     try {
@@ -359,8 +415,11 @@ function Payouts() {
         toast("Payout setup cleared. Anything you've earned is still yours — set up again to withdraw it.");
       } else {
         const out = await backend.setupPayouts(location.href);
-        // Stripe hosts the form. In the preview there is nowhere to go, so it just
-        // comes back ready.
+        // The account has to exist before Stripe will render a form for it, so this
+        // runs first either way. Then try to ask the questions here rather than send
+        // them away: `setHosted` keeps the link in hand for when that is not possible.
+        if (out.url && !out.preview) setHosted(out.url);
+        if (await openInPage()) return;
         if (out.url && !out.preview) return void (location.href = out.url);
         toast("Payouts set up.");
       }
@@ -381,7 +440,28 @@ function Payouts() {
         rather than taking each one separately.
       </p>
 
-      <div className="pay-state">
+      {inPage && (
+        <div className="pay-embed">
+          <p className="hint">
+            Stripe needs to know who it is paying before it can send money, so these questions are theirs and the
+            answers go straight to them. Nothing here is stored by us.
+          </p>
+          {/* Stripe's form lives in this element, in a frame it owns. */}
+          <div ref={mount} />
+          <div className="pay-do">
+            <button type="button" className="btn-link small" onClick={() => { setInPage(false); look(); }}>
+              Finish this later
+            </button>
+            {hosted && (
+              <a className="btn-link small" href={hosted}>
+                Open it on Stripe instead
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="pay-state" hidden={inPage}>
         <div className="pay-owed">
           <span className="pay-owed-n">{gbp(state.owed)}</span>
           <span className="pay-owed-l">{state.owed > 0 ? "yours to withdraw" : "nothing waiting"}</span>

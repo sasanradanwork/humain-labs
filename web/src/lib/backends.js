@@ -218,6 +218,10 @@ function docBackend(store, kind) {
       await store.put("participants", { ...me, stripeAccountId: me.stripeAccountId || uid(), payoutsReady: true });
       return { url: "", preview: true };
     },
+    // The preview has no Stripe to embed, so the page keeps its own panel.
+    async payoutSession() {
+      return { clientSecret: "", embedded: false, preview: true };
+    },
     async resetPayouts() {
       const me = myParticipant();
       if (!me) throw new UserError("Sign in to change your payout details.");
@@ -1202,6 +1206,11 @@ function azureBackend() {
     },
     async setupPayouts(returnUrl) {
       return api("POST", "payouts/setup", { returnUrl });
+    },
+    // A fresh single-use session each time Connect.js asks: they expire in minutes and
+    // cannot be reused, so there is nothing worth caching here.
+    async payoutSession() {
+      return api("POST", "payouts/session");
     },
     async resetPayouts() {
       const r = await api("DELETE", "payouts/account");

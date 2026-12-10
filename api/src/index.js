@@ -95,6 +95,7 @@ route("studyForecast", ["POST"], "studies/forecast", H.studyForecast);
 route("studyMoney", ["GET"], "studies/{id}/money", H.studyMoneyView);
 route("payouts", ["GET"], "payouts", H.payoutState);
 route("payoutsSetup", ["POST"], "payouts/setup", H.payoutSetup);
+route("payoutsSession", ["POST"], "payouts/session", H.payoutSession);
 route("payoutsSweep", ["POST"], "payouts/sweep", H.payoutSweep);
 route("payoutsReset", ["DELETE"], "payouts/account", H.payoutReset);
 route("dismissNotification", ["POST"], "notifications/{id}/seen", H.dismissNotification);
