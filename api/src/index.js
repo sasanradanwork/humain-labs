@@ -130,6 +130,33 @@ route("applicationsAdvance", ["POST"], "applications/{id}/advance", H.advanceApp
 route("applicationsReject", ["POST"], "applications/{id}/reject", H.rejectApplication);
 route("identityStart", ["POST"], "identity/start", H.idStart);
 
+// Stripe calls this when money or a connected account changes: disputes, refunds made
+// in the dashboard, a participant finishing payout onboarding. Raw body again, for the
+// signature.
+//
+// Its own secret, because this is a second endpoint in Stripe with its own events and
+// Stripe gives each endpoint a different signing secret. Falling back to the identity
+// one means a site that has only ever configured one secret keeps working rather than
+// silently rejecting every event.
+app.http("stripeWebhook", {
+  methods: ["POST"], route: "stripe/webhook", authLevel: "anonymous",
+  handler: async (request, context) => {
+    try {
+      const raw = await request.text();
+      const secret = process.env.STRIPE_EVENTS_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
+      const event = verifyWebhook(raw, request.headers.get("stripe-signature"), secret);
+      if (!event) return { status: 400, jsonBody: { error: "Signature check failed." } };
+      // Answer 200 even for an event nothing here handles. Stripe retries anything else,
+      // and it sends more kinds than this endpoint subscribes to.
+      const out = await H.stripeEvent({ repo: getRepo(), event });
+      return { status: 200, jsonBody: { ok: true, ...out } };
+    } catch (e) {
+      context.error(e);
+      return { status: 500, jsonBody: { error: "Webhook failed." } };
+    }
+  },
+});
+
 // Stripe calls this when an ID check finishes. It must read the raw body to check the signature, so it skips route().
 app.http("identityWebhook", {
   methods: ["POST"], route: "identity/webhook", authLevel: "anonymous",

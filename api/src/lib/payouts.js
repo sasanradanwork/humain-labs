@@ -30,6 +30,24 @@ const API = "https://api.stripe.com";
 // Stripe's shape cannot change under this code without someone changing this line.
 const V2_VERSION = "2026-11-18.endive";
 
+/**
+ * The profile answers the platform gives on a participant's behalf.
+ *
+ * Only `business_url`. Stripe asks a recipient for a business website before it will
+ * enable transfers — a question somebody who took part in a study cannot sensibly
+ * answer — so the platform answers it with its own address.
+ *
+ * `product_description` is deliberately not sent. Stripe accepted it without complaint
+ * but stored null: it applies to accounts that take payments, not to recipient-only
+ * ones, and nothing in the requirements asks for it. Sending a field that is silently
+ * discarded reads like something load-bearing to the next person, so it is gone.
+ *
+ * Shared by the create and the repair path so the two cannot drift apart.
+ */
+function profileFor(siteUrl) {
+  return siteUrl ? { business_url: siteUrl } : {};
+}
+
 // Every field path this file is allowed to send to POST /v2/core/accounts, taken from
 // Stripe's parameter list for that version.
 //
@@ -180,14 +198,7 @@ async function createRecipient({ key, email, name, country, userId, siteUrl, att
       // The honest answer is this platform: taking part in studies here is the whole
       // of what the account does, so saying so removes the question rather than
       // passing it to someone who has no website to give.
-      profile: {
-        // `business_url`, not `url`. The v1 field was `business_profile.url`; moving to
-        // Accounts v2 renamed it, and v2 rejects unknown fields outright rather than
-        // ignoring them, so the old name fails the whole request. V2_ACCOUNT_FIELDS
-        // below is the checked list that keeps this honest.
-        ...(siteUrl ? { business_url: siteUrl } : {}),
-        product_description: "Receives payment for taking part in research studies on HumAIn Labs.",
-      },
+      profile: profileFor(siteUrl),
       responsibilities: {
         // The platform's, both of them. Participants are being paid for their time;
         // they should not be carrying this platform's fees or absorbing its losses.
@@ -220,6 +231,27 @@ async function onboardingLink({ key, accountId, refreshUrl, returnUrl, http }) {
   };
   const link = await call(key, "/v2/core/account_links", { json: body, http });
   return { url: link.url, expiresAt: link.expires_at };
+}
+
+/**
+ * Put the platform's own profile answers onto an account that already exists.
+ *
+ * Needed because a fix to what gets sent at creation reaches nobody who already has an
+ * account. Everyone who tried to set up payouts before that fix has one, Stripe is
+ * still asking them for a business website, and no amount of correcting createRecipient
+ * changes an account that was already made. Sending the same answers as an update
+ * repairs those accounts in place, so nobody has to start again.
+ *
+ * Only for an account that is not yet ready: one that is live may have had money move
+ * through it, and the platform should not be quietly rewriting its details.
+ */
+async function updateProfile({ key, accountId, siteUrl, http }) {
+  const profile = profileFor(siteUrl);
+  await call(key, `/v2/core/accounts/${encodeURIComponent(accountId)}`, {
+    json: { defaults: { profile } },
+    http,
+  });
+  return { profile };
 }
 
 /** Where an account has got to. Asked after onboarding, and on account.updated. */
@@ -305,6 +337,26 @@ function stubStripe() {
       const a = accounts.get(accountId) || { ready: false, submitted: false };
       return { id: accountId, entityType: a.entityType || "individual", ready: !!a.ready, submitted: !!a.submitted, needs: a.ready ? [] : ["external_account"], disabled: null, stub: true };
     },
+    // Records what was set so a test can assert the repair happened, rather than only
+    // that it was attempted.
+    async updateProfile({ accountId, siteUrl }) {
+      const a = accounts.get(accountId);
+      const profile = profileFor(siteUrl);
+      if (a) a.profile = profile;
+      return { profile };
+    },
+    // Puts an account back to onboarding-not-finished, which is where a real one sits
+    // while Stripe still has outstanding requirements on it.
+    markUnfinished(accountId) {
+      const a = accounts.get(accountId);
+      if (a) {
+        a.ready = false;
+        a.submitted = false;
+      }
+    },
+    profileOf(accountId) {
+      return (accounts.get(accountId) || {}).profile || null;
+    },
     async sendReward({ accountId, pence, ref }) {
       return { id: `tr_stub_${ref}`, pence: Math.round(pence), at: new Date().toISOString(), stub: true };
     },
@@ -323,4 +375,4 @@ function payouts({ key, http } = {}) {
   };
 }
 
-module.exports = { payouts, stubStripe, countryCode, createRecipient, onboardingLink, accountState, sendReward, V2_ACCOUNT_FIELDS, fieldPaths, unknownFields };
+module.exports = { payouts, stubStripe, countryCode, createRecipient, onboardingLink, accountState, sendReward, updateProfile, profileFor, V2_ACCOUNT_FIELDS, fieldPaths, unknownFields };

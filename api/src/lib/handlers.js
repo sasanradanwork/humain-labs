@@ -91,15 +91,38 @@ function participantStats(apps) {
 // researcher can see their standing without seeing which colleagues voted for them.
 // A former name is the author's own business, so the other names someone publishes under
 // stay on their own copy of the profile and never travel with the public one.
-const publicResearcher = ({
-  userId, verification, idCheck, endorsements, alsoKnownAs,
-  // Billing is between the researcher and Stripe. Their customer id, the last four
-  // digits of their card and its expiry were being spread onto every public copy of
-  // the profile, because this projection names what to remove rather than what to
-  // keep. What a visitor needs to know is only whether places can be paid for.
-  stripeCustomerId, cardPaymentMethodId, cardLast4, cardBrand, cardExpires,
-  ...r
-}) => ({
+//
+// This names what to KEEP, not what to remove. It used to do the opposite, and that is
+// the wrong way round for anything that leaves the server: a field added to a researcher
+// record was public the moment it was saved, and nobody had to decide that. The billing
+// fields proved it — a customer id, a card brand and its last four digits travelled on
+// every public copy of a profile until someone noticed. With an allow-list a new field
+// is private until it is named here, so the failure is a missing field on a page rather
+// than somebody's card details on the internet.
+const PUBLIC_RESEARCHER_FIELDS = [
+  "id", "publicId", "handle", "name", "position", "institution", "ror", "department",
+  "country", "field", "discipline", "bio", "photo", "visibility",
+  // Public before this list existed, and the profile page shows it: a participant
+  // needs a way to reach the researcher running a study. Kept deliberately rather
+  // than dropped by the change to an allow-list, which is a different decision from
+  // the one this change was making.
+  "email",
+  "linkedin", "scholar", "orcid",
+  "interests", "highlights", "schedule", "publications",
+  "academicRoles", "researchRoles", "memberships",
+  "verified", "idVerified", "review", "createdAt", "updatedAt",
+  // Derived from the papers they list, so public with them.
+  "metrics",
+  // Kept, then filtered below to the agreements both sides have accepted.
+  "supervising",
+];
+const publicResearcher = (researcher) => {
+  const r = {};
+  for (const key of PUBLIC_RESEARCHER_FIELDS) {
+    if (researcher && researcher[key] !== undefined) r[key] = researcher[key];
+  }
+  const { cardPaymentMethodId, endorsements } = researcher || {};
+  return ({
   ...r,
   // Shown as the third rung of the verification ladder: a researcher who can actually
   // pay is a different proposition to one who merely says they will.
@@ -108,7 +131,8 @@ const publicResearcher = ({
   // every copy of the profile but the supervisor's own.
   ...(r.supervising ? { supervising: r.supervising.filter(supervisionAgreed) } : {}),
   endorsed: Object.fromEntries(Object.entries(endorsements || {}).map(([y, v]) => [y, Object.keys(v || {}).length])),
-});
+  });
+};
 // The same, plus the years the person asking has already endorsed them for, so their own
 // buttons show the right state.
 const researcherFor = (r, meId) => ({
@@ -1823,7 +1847,7 @@ async function deleteResearcherProfile({ repo, principal }) {
 
 /* ---------- withdrawal and ratings ---------- */
 // A participant can withdraw up to the end of the day before the study's closing date.
-async function withdrawApplication({ repo, principal, params, now = Date.now() }) {
+async function withdrawApplication({ repo, principal, params, bill, now = Date.now() }) {
   needUser(principal);
   const [a] = await repo.where("applications", "id", params.id);
   if (!a || a.userId !== principal.userId) throw new HttpError(404, "That application doesn't exist.");
@@ -1832,7 +1856,73 @@ async function withdrawApplication({ repo, principal, params, now = Date.now() }
   if (!s?.closesAt || today(now) >= s.closesAt) throw new HttpError(410, "Withdrawal closes the day before this study's deadline, so it's too late to withdraw.");
   const withdrawnAt = today(now);
   await repo.upsert("applications", { ...a, status: "withdrawn", withdrawnAt });
-  return ok({ id: a.id, status: "withdrawn", withdrawnAt });
+  // Withdrawing is recorded first and never fails on a payment problem: somebody's
+  // right to leave a study cannot wait on Stripe being reachable.
+  const refunded = await returnPlace({ repo, bill, application: a, now });
+  return ok({ id: a.id, status: "withdrawn", withdrawnAt, refunded });
+}
+
+/**
+ * Give a place and its money back when somebody leaves part-way through.
+ *
+ * The policy, which is a choice and can be reversed: a reward becomes the participant's
+ * at completion and not before, so leaving before then means the researcher is refunded
+ * and the place goes back on the study to be recruited again. Leaving after completion
+ * takes nothing back — the money is already theirs.
+ *
+ * Nothing happens at the earlier stages, because no money has been taken yet: a place
+ * is charged for when the experiment starts.
+ *
+ * The ledger already had a word for this — `returned`, "the place was given up before
+ * the experiment, so nothing is owed" — which nothing ever wrote. So a study whose
+ * participant walked out stayed charged for them and a place short for good.
+ *
+ * The refund comes first and the entry second. An entry written against a refund that
+ * did not happen is worse than no entry: the books would say the researcher has their
+ * money back when Stripe still has it, and `returned` is also what frees the place, so
+ * the study would start recruiting against money it no longer holds.
+ */
+async function returnPlace({ repo, bill, application, now = Date.now() }) {
+  const book = await repo.where("ledger", "studyId", application.studyId);
+  const mine = (kind) => book.find((e) => e.kind === kind && e.applicationId === application.id);
+  const held = mine("held");
+  // Nothing taken, already earned, or already given back.
+  if (!held || mine("released") || mine("returned")) return false;
+
+  const pennies = (Number(held.reward) || 0) + (Number(held.fee) || 0);
+  if (bill && held.paymentId) {
+    try {
+      const back = await bill.refundPlace({
+        paymentIntentId: held.paymentId,
+        pence: pennies,
+        ref: `${application.studyId}:${application.id}`,
+      });
+      await addEntry(repo, {
+        kind: "returned", studyId: application.studyId, applicationId: application.id,
+        reward: held.reward, fee: held.fee, at: new Date(now).toISOString(),
+        paymentId: back.id || "",
+        note: "Withdrew before completing: the place and its money go back.",
+      });
+    } catch {
+      // Left charged and the place left taken, which is the honest state: the money is
+      // still at Stripe. Withdrawal itself has already gone through.
+      return false;
+    }
+  } else {
+    // No payment to reverse — a study running without billing configured. The place
+    // still goes back, because it was never really paid for.
+    await addEntry(repo, {
+      kind: "returned", studyId: application.studyId, applicationId: application.id,
+      reward: held.reward, fee: held.fee, at: new Date(now).toISOString(),
+      note: "Withdrew before completing: the place goes back.",
+    });
+  }
+
+  // And the place itself, so somebody else can take it.
+  const claim = (await repo.where("claims", "studyId", application.studyId))
+    .find((c) => c.applicationId === application.id);
+  if (claim) await repo.remove("claims", claim.id, application.studyId);
+  return true;
 }
 
 // Researchers rate each participant once their study has closed. The rating and comment are private to the researcher.
@@ -1872,6 +1962,36 @@ async function ownApplication(repo, principal, id) {
   return a;
 }
 // Approve: move the participant to the next stage.
+/**
+ * Take one of a study's numbered places for an application, or report that none is left.
+ *
+ * Returns the claim, or null when the study is full. The place a given application
+ * holds is looked up first so a retry keeps the one it has rather than taking another.
+ *
+ * Indices are tried from the number already taken upward: under a race the first few
+ * attempts lose to whoever got there first, and the loop moves on. It is bounded by the
+ * number of places, so a full study ends the loop rather than spinning.
+ */
+async function claimPlace(repo, application, money) {
+  const existing = (await repo.where("claims", "studyId", application.studyId))
+    .find((c) => c.applicationId === application.id);
+  if (existing) return existing;
+
+  const places = Number(money?.plan?.places) || 0;
+  const taken = Math.max(0, places - (Number(money?.placesLeft) || 0));
+  for (let n = taken; n < places; n++) {
+    const claim = {
+      id: `place:${application.studyId}:${n}`,
+      studyId: application.studyId,
+      applicationId: application.id,
+      place: n,
+      at: new Date().toISOString(),
+    };
+    if (await repo.claim("claims", claim)) return claim;
+  }
+  return null;
+}
+
 async function advanceApplication({ repo, principal, params, pay, bill, now = Date.now() }) {
   const a = await ownApplication(repo, principal, params.id);
   if (a.status === "withdrawn") throw new HttpError(409, "This participant has been withdrawn, so they can't move on.");
@@ -1898,6 +2018,23 @@ async function advanceApplication({ repo, principal, params, pay, bill, now = Da
           409,
           `All ${money.plan.places} places on this study are taken. Raise the number of participants if you want to take on more.`
         );
+      // Take the place itself before taking any money for it.
+      //
+      // The check above reads the ledger and then decides, which two requests can both
+      // pass: both see one place left, both believe they have it, and a study with ten
+      // places sells eleven — the eleventh researcher charged for a place their plan
+      // never had. Claiming a numbered place is a create, which Cosmos refuses when the
+      // id is already there, so exactly one of two simultaneous advances is told it won.
+      //
+      // A retry by the same application reuses the place it already holds, because
+      // otherwise a card that declined and was tried again would consume two.
+      const place = await claimPlace(repo, a, money);
+      if (place === null)
+        throw new HttpError(
+          409,
+          `All ${money.plan.places} places on this study are taken. Raise the number of participants if you want to take on more.`
+        );
+
       const fee = Math.round(each * PLATFORM_FEE_RATE);
       // The card is charged before the place is written down, not after.
       //
@@ -1908,7 +2045,15 @@ async function advanceApplication({ repo, principal, params, pay, bill, now = Da
       // confirmed, having done no work, and nobody is owed anything. Write the place
       // first and a decline leaves a person who has started a study that cannot pay
       // them, which is not a position to put anyone in.
-      const charge = await chargeForPlace({ repo, bill, study, application: a, pence: each + fee });
+      let charge;
+      try {
+        charge = await chargeForPlace({ repo, bill, study, application: a, pence: each + fee });
+      } catch (e) {
+        // A declined card must not leave the place held. Without this, every failed
+        // attempt would quietly shrink the study.
+        await repo.remove("claims", place.id, a.studyId);
+        throw e;
+      }
       await addEntry(repo, {
         kind: "held", studyId: a.studyId, applicationId: a.id,
         reward: each, fee, at: new Date(now).toISOString(),
@@ -2088,12 +2233,25 @@ async function chargeForPlace({ repo, bill, study, application, pence }) {
   const owner = study && (await repo.get("researchers", study.researcherId));
   if (!owner || !owner.stripeCustomerId || !owner.cardPaymentMethodId)
     throw new HttpError(402, "Add a payment card before taking on participants. Your card is charged for each place as it is taken, never before.");
+  // Not while a chargeback is open on this account.
+  //
+  // A dispute means money already charged is being pulled back. Carrying on taking new
+  // places would extend more credit in the middle of an argument about the last lot,
+  // and every one of those places is a promise to pay a participant. Stopping here is
+  // the one point where that can be refused without anyone having started work.
+  if ((owner.disputes || []).some((d) => d.open))
+    throw new HttpError(
+      402,
+      "There's an open card dispute on your account, so new places can't be taken until it's resolved. Get in touch and we'll sort it out."
+    );
   try {
     return await bill.chargePlace({
       customerId: owner.stripeCustomerId,
       paymentMethodId: owner.cardPaymentMethodId,
       pence,
       ref: application.id,
+      researcherId: study.researcherId,
+      studyId: study.id,
       note: `HumAIn Labs — one place on ${study.title || "your study"}`,
     });
   } catch (e) {
@@ -2294,6 +2452,112 @@ async function idStart({ repo, principal, body, idcheck = startStripeCheck, env 
 }
 
 // Applies a verified (or failed) result from Stripe's webhook to the person it was started for.
+/**
+ * Money and account events from Stripe, as they happen.
+ *
+ * Without this the site only ever learns what it thinks to go and ask. Three things
+ * it would never ask about:
+ *
+ * A dispute. A researcher's card charge being charged back is money leaving the
+ * platform with no sign of it here, and the account that did it can carry on taking
+ * places. Recording it and stopping further charges while it is open is the whole
+ * protection — not a punishment, just not extending more credit mid-argument.
+ *
+ * A refund made outside this site, in Stripe's dashboard. The books would disagree
+ * with Stripe silently, which is the worst way for books to be wrong.
+ *
+ * A participant finishing payout onboarding. Polling finds it eventually, on their
+ * next visit; this makes the Withdraw button work the moment Stripe says it can.
+ *
+ * Every branch is idempotent, because Stripe retries and will send the same event
+ * again. Unknown events are ignored rather than treated as errors: Stripe sends more
+ * than any endpoint subscribes to, and a 500 makes it retry forever.
+ */
+async function stripeEvent({ repo, event, now = Date.now() }) {
+  const type = String(event?.type || "");
+  const obj = event?.data?.object || {};
+  const at = new Date(now).toISOString();
+
+  // --- a card charge disputed or the dispute resolved
+  if (type === "charge.dispute.created" || type === "charge.dispute.closed") {
+    const meta = obj.metadata || {};
+    const researcherId = meta.researcherId || "";
+    if (!researcherId) return { handled: type, matched: false };
+    const r = await repo.get("researchers", researcherId);
+    if (!r) return { handled: type, matched: false };
+    const open = type === "charge.dispute.created" && obj.status !== "won";
+    const disputes = (r.disputes || []).filter((d) => d.id !== obj.id);
+    disputes.push({
+      id: String(obj.id || ""),
+      charge: String(obj.charge || ""),
+      studyId: String(meta.studyId || ""),
+      applicationId: String(meta.applicationId || ""),
+      pence: Math.round(Number(obj.amount) || 0),
+      reason: String(obj.reason || ""),
+      status: String(obj.status || ""),
+      open,
+      at,
+    });
+    await repo.upsert("researchers", { ...r, disputes });
+    return { handled: type, matched: true, open };
+  }
+
+  // --- money given back at Stripe rather than here
+  if (type === "charge.refunded") {
+    const meta = obj.metadata || {};
+    const studyId = meta.studyId || "";
+    const applicationId = meta.applicationId || "";
+    if (!studyId || !applicationId) return { handled: type, matched: false };
+    const book = await repo.where("ledger", "studyId", studyId);
+    const mine = (kind) => book.find((e) => e.kind === kind && e.applicationId === applicationId);
+    const held = mine("held");
+    // Already recorded here, by a withdrawal that did the refund itself. Nothing to do,
+    // which is what makes a retry of this event harmless.
+    if (!held || mine("returned")) return { handled: type, matched: false };
+    await addEntry(repo, {
+      kind: "returned", studyId, applicationId,
+      reward: held.reward, fee: held.fee, at,
+      paymentId: String(obj.id || ""),
+      note: "Refunded at Stripe, so the place and its money go back.",
+    });
+    const claim = (await repo.where("claims", "studyId", studyId)).find((c) => c.applicationId === applicationId);
+    if (claim) await repo.remove("claims", claim.id, studyId);
+    return { handled: type, matched: true };
+  }
+
+  // --- a participant's payout account changed
+  // v1 sends account.updated; Accounts v2 sends its own event with the account under
+  // `data.object`. Both carry the userId this platform put in metadata at creation,
+  // which is the only link back to a person here.
+  if (type === "account.updated" || type.startsWith("v2.core.account")) {
+    const userId = (obj.metadata || {}).userId || "";
+    if (!userId) return { handled: type, matched: false };
+    const [p] = await repo.where("participants", "userId", userId);
+    if (!p) return { handled: type, matched: false };
+    const ready = payoutsReadyFrom(obj);
+    if (p.payoutsReady === ready) return { handled: type, matched: true, ready };
+    await repo.upsert("participants", { ...p, payoutsReady: ready, payoutsCheckedAt: at });
+    return { handled: type, matched: true, ready };
+  }
+
+  return { handled: null };
+}
+
+/**
+ * Whether an account in an event can actually be sent money.
+ *
+ * Read from whichever shape arrived: v1 puts it in `capabilities.transfers`, v2 under
+ * the recipient configuration. Anything else reads as not ready, because the cost of
+ * guessing wrong the other way is a Withdraw button that fails at Stripe.
+ */
+function payoutsReadyFrom(account) {
+  const v1 = account?.capabilities?.transfers;
+  if (v1) return v1 === "active";
+  const v2 = account?.configuration?.recipient?.capabilities?.stripe_balance;
+  const transfers = v2?.stripe_transfers?.status || v2?.payouts?.status;
+  return transfers === "active";
+}
+
 async function identityEvent({ repo, event }) {
   const s = event?.data?.object || {};
   const userId = s.metadata?.userId;
@@ -2439,6 +2703,22 @@ async function payoutSetup({ repo, principal, body, pay }) {
     } catch {
       // If Stripe cannot be asked, carry on with what we have rather than opening a
       // second account on a guess.
+    }
+  }
+
+  // An account that is kept still needs the platform's profile answers.
+  //
+  // Those answers are set when an account is created, which does nothing for anyone who
+  // already had one — they go on seeing the business-website question however correct
+  // the creation path becomes. Sending them as an update repairs the account in place.
+  // Only while it is not ready: a live account may have had money through it. A failure
+  // here is not worth blocking on, because the link below still works without it.
+  if (id && typeof pay.updateProfile === "function") {
+    try {
+      const state = await pay.accountState({ accountId: id });
+      if (!state.ready) await pay.updateProfile({ accountId: id, siteUrl: siteOrigin(back) });
+    } catch {
+      // Left as it is; they can still complete onboarding, business website and all.
     }
   }
 
@@ -2589,7 +2869,16 @@ const CONTACT_WAIT_MS = 60 * 1000;
 const contactSeen = new Map();
 
 function contactTo(topic) {
-  const general = process.env.CONTACT_EMAIL || "partners@humainlabs.org";
+  // These two were the other way round: a help-page enquiry went to partners@ and a
+  // report of a problem went to info@. Neither belongs at a partnerships address — the
+  // people writing in are a participant who cannot find a study and somebody raising a
+  // concern about one, and partnerships is the one mailbox that will not know what to
+  // do with either.
+  //
+  // Both default to info@ because that is the address that exists. A report deserves
+  // its own mailbox, so REPORT_EMAIL points it at one as soon as there is one, without
+  // a deploy.
+  const general = process.env.CONTACT_EMAIL || "info@humainlabs.org";
   const report = process.env.REPORT_EMAIL || "info@humainlabs.org";
   return topic === "report" ? report : general;
 }
@@ -2640,6 +2929,10 @@ async function contactSend({ body, mailer, now = Date.now() }) {
 }
 
 module.exports = {
+  // Exported so the projection can be tested directly: what must never leave the server
+  // is worth a test that does not depend on routing.
+  publicResearcher, PUBLIC_RESEARCHER_FIELDS,
+  stripeEvent, payoutsReadyFrom, returnPlace, claimPlace, contactTo,
   contactSend, studyForecast, studyMoneyView, dismissNotification, notificationsFor,
   billingState, billingSetup, billingConfirm, billingForget, exportMyData,
   payoutState, payoutSetup, payoutSweep, payoutReset, payEarned,

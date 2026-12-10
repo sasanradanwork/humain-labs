@@ -112,7 +112,7 @@ async function forgetCard({ key, paymentMethodId, http }) {
  * error carrying Stripe's own decline code, which is what the caller needs to tell
  * the researcher something more useful than "payment failed".
  */
-async function chargePlace({ key, customerId, paymentMethodId, pence, ref, note, http }) {
+async function chargePlace({ key, customerId, paymentMethodId, pence, ref, note, researcherId, studyId, http }) {
   const form = new URLSearchParams({
     amount: String(Math.round(pence)),
     currency: "gbp",
@@ -122,6 +122,12 @@ async function chargePlace({ key, customerId, paymentMethodId, pence, ref, note,
     confirm: "true",
     description: note || "HumAIn Labs study place",
     "metadata[applicationId]": String(ref || ""),
+    // Who and what this charge was for, so an event arriving later — a dispute, a
+    // refund made in the Stripe dashboard — can be matched back to a record here.
+    // A webhook carries the charge and nothing of ours, so without this there is no
+    // way to tell whose card was disputed.
+    "metadata[researcherId]": String(researcherId || ""),
+    "metadata[studyId]": String(studyId || ""),
   });
   const pi = await call(key, "/payment_intents", { form, idempotencyKey: `charge:${ref}`, http });
   return { id: pi.id, pence: pi.amount, status: pi.status, at: new Date().toISOString() };

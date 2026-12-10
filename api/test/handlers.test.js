@@ -473,6 +473,12 @@ test("every endpoint guards itself, because the platform no longer does", () => 
     resetStart: "a forgotten password means no session",
     resetConfirm: "likewise",
     identityEvent: "the identity provider's webhook, checked by signature",
+    stripeEvent: "Stripe's money and account webhook, checked by signature",
+    contactTo: "works out an address from a topic; reads nothing",
+    payoutsReadyFrom: "reads a capability out of an event; touches nothing",
+    publicResearcher: "a projection, not an endpoint",
+    returnPlace: "internal, called by the withdrawal that already checked who is asking",
+    claimPlace: "internal, called by the advance that already checked who is asking",
     idWebhook: "the identity provider's webhook, checked by signature",
   };
 
@@ -2182,7 +2188,8 @@ test("the contact form: goes to one of our own addresses, once a minute, and nev
   // The topic picks which of our two addresses it goes to — the sender never does.
   assert.equal((await run(H.contactSend, { body: msg, mailer, now: 1000 })).status, 200);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].to, "partners@humainlabs.org");
+  // General enquiries go to info@: partners@ was wrong, and this test asserted it.
+  assert.equal(sent[0].to, "info@humainlabs.org");
   assert.equal(sent[0].replyTo, "a.kaur@example.com", "hitting Reply must write back to whoever wrote in");
   assert.equal(sent[0].replyToName, "Amrit Kaur");
   assert.ok(sent[0].text.includes("a.kaur@example.com"), "and it belongs in the body too, for anything that ignores the header");
@@ -3342,14 +3349,16 @@ test("a participant is never asked for a business website", async () => {
   const body = sent[0];
   // defaults.profile, not identity.business_details — passing url there now fails.
   assert.equal(body.defaults.profile.business_url, "https://humainlabs.org");
-  assert.match(body.defaults.profile.product_description, /research studies/i);
+  // Reading the account back after this call showed business_url stored and the
+  // requirement gone, while product_description came back null — accepted and then
+  // discarded, so it is not sent.
+  assert.ok(!("product_description" in body.defaults.profile), "no field Stripe discards");
   assert.equal(body.identity.business_details, undefined, "nothing is claimed about a business");
   assert.equal(body.identity.entity_type, "individual");
 
   // Without a site to name, the description still answers what the account is for.
   await pay.createRecipient({ email: "q@example.com", name: "Sam Other", country: "United Kingdom", userId: "u-2" });
   assert.equal(sent[1].defaults.profile.business_url, undefined, "no made-up address");
-  assert.ok(sent[1].defaults.profile.product_description);
 });
 
 test("the site's address is taken from the page the participant returns to", async () => {
@@ -3401,4 +3410,380 @@ test("the field guard notices a name Stripe has not been checked against", () =>
     "defaults.profile.url",
   ]);
   assert.deepEqual(pay.unknownFields(pay.fieldPaths({ metadata: { userId: "u1", anything: "ok" } })), []);
+});
+
+test("an account made before the fix is repaired, not left asking for a website", async () => {
+  // The gap this closes: setting the profile answers only at creation reaches nobody who
+  // already has an account, and everyone who tried payouts before the fix does. Theirs
+  // was individual, so it was kept rather than replaced — and a kept account was never
+  // given the answers, so the business-website question survived every correct fix.
+  const { stubStripe } = require("../src/lib/payouts");
+  const pay = stubStripe();
+  const repo = fresh();
+  await participant(repo, "p1");
+  const setup = () => run(H.payoutSetup, { repo, principal: user("p1"), body: { returnUrl: "https://humainlabs.org/#/payouts" }, pay });
+
+  assert.equal((await setup()).status, 200);
+  const saved = (await repo.all("participants")).find((x) => x.userId === "p1");
+  assert.ok(saved.stripeAccountId, "an account was stored");
+
+  // Standing in for an account made by the older code: no answers on it, and onboarding
+  // unfinished — which is where a real one sits while Stripe has requirements outstanding.
+  assert.equal(pay.profileOf(saved.stripeAccountId), null);
+  pay.markUnfinished(saved.stripeAccountId);
+
+  // Coming back to set up payouts again repairs the account that is already there.
+  assert.equal((await setup()).status, 200);
+  const profile = pay.profileOf(saved.stripeAccountId);
+  assert.equal(profile.business_url, "https://humainlabs.org", "the website is answered for them");
+  assert.ok(!("product_description" in profile), "and nothing Stripe would silently discard");
+
+  const after = (await repo.all("participants")).find((x) => x.userId === "p1");
+  assert.equal(after.stripeAccountId, saved.stripeAccountId, "without opening a second account");
+});
+
+test("a field nobody thought about stays off a public profile", async () => {
+  // The old projection named what to remove, so anything added to a researcher record
+  // was public the moment it was saved — which is how a Stripe customer id, a card
+  // brand and the last four digits of a card ended up on every public copy. Naming
+  // what to keep makes the mistake a missing field instead of a leak.
+  const { publicResearcher } = require("../src/lib/handlers");
+  const out = publicResearcher({
+    id: "r1", name: "Pat Person", institution: "Somewhere", handle: "pat",
+    email: "pat@example.com",
+    // Each of these is real and must never travel.
+    userId: "u1",
+    verification: { code: "123456" },
+    idCheck: { session: "vs_1" },
+    stripeCustomerId: "cus_1",
+    cardPaymentMethodId: "pm_1",
+    cardLast4: "4242",
+    cardBrand: "visa",
+    cardExpires: "12/30",
+    alsoKnownAs: ["Pat Other"],
+    // And this stands in for whatever gets added next.
+    somethingAddedLater: "should not be public",
+  });
+
+  for (const leaked of [
+    "userId", "verification", "idCheck", "stripeCustomerId",
+    "cardPaymentMethodId", "cardLast4", "cardBrand", "cardExpires",
+    "alsoKnownAs", "somethingAddedLater",
+  ]) {
+    assert.ok(!(leaked in out), `${leaked} must not be on a public profile`);
+  }
+
+  // What a visitor does need is still there, card details reduced to the one bit that matters.
+  assert.equal(out.name, "Pat Person");
+  assert.equal(out.handle, "pat");
+  // Deliberately public, because a participant needs a way to reach the researcher.
+  assert.equal(out.email, "pat@example.com");
+  assert.equal(out.canPay, true, "whether places can be paid for, without the card");
+});
+
+test("two advances racing for the last place: one wins, one is told the study is full", async () => {
+  // The bug: the places check reads the ledger and then decides, so two requests can
+  // both pass it. A study with one place would start two people and charge the
+  // researcher for both — a place their plan never had and never budgeted for.
+  const { stubStripe } = require("../src/lib/payouts");
+  const { stubBilling } = require("../src/lib/billing");
+  const pay = stubStripe();
+  const bill = stubBilling();
+  const repo = fresh();
+  const me = await verifiedProfile(repo, "u1");
+  await H.billingSetup({ repo, principal: user("u1"), bill });
+
+  // One place, two people confirmed eligible and both ready to start.
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 1, rewardEach: 20 },
+  })).json;
+  const apps = [];
+  for (const who of ["p1", "p2"]) {
+    await participant(repo, who);
+    const a = (await run(H.apply, { repo, principal: user(who), body: applyBody(study.id) })).json;
+    await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill });
+    apps.push(a);
+  }
+
+  // Both start the experiment at the same moment, neither having seen the other.
+  const results = await Promise.all(
+    apps.map((a) => run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill }))
+  );
+  const won = results.filter((r) => r.status === 200);
+  const lost = results.filter((r) => r.status === 409);
+  assert.equal(won.length, 1, "exactly one advance may take the last place");
+  assert.equal(lost.length, 1, "the other is refused");
+  assert.match(lost[0].json.error, /places on this study are taken/i);
+
+  // And the researcher is charged for one place, not two.
+  const book = await repo.where("ledger", "studyId", study.id);
+  assert.equal(book.filter((e) => e.kind === "held").length, 1, "one place paid for");
+});
+
+test("a place is given back when the card declines, not quietly lost", async () => {
+  // Otherwise every failed attempt shrinks the study by one.
+  const { stubStripe } = require("../src/lib/payouts");
+  const { stubBilling } = require("../src/lib/billing");
+  const pay = stubStripe();
+  const bill = stubBilling();
+  const repo = fresh();
+  const me = await verifiedProfile(repo, "u1");
+  await H.billingSetup({ repo, principal: user("u1"), bill });
+  // The stub declines any payment method ending 0341.
+  const owner = await repo.get("researchers", me.id);
+  await repo.upsert("researchers", { ...owner, cardPaymentMethodId: "pm_stub_0341" });
+
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 1, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p1");
+  const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(study.id) })).json;
+  await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill });
+
+  const declined = await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill });
+  assert.equal(declined.status, 402, "the card is refused");
+  assert.equal((await repo.where("claims", "studyId", study.id)).length, 0, "the place is released");
+});
+
+test("withdrawing part-way through refunds the researcher and frees the place", async () => {
+  // The ledger has always had a word for this — `returned` — and nothing ever wrote it,
+  // so a study whose participant walked out stayed charged for them and a place short
+  // for good. refundPlace was written and never called.
+  const { stubStripe } = require("../src/lib/payouts");
+  const { stubBilling } = require("../src/lib/billing");
+  const { studyMoney } = require("../src/lib/money");
+  const pay = stubStripe();
+  const bill = stubBilling();
+  const repo = fresh();
+  await verifiedProfile(repo, "u1");
+  await H.billingSetup({ repo, principal: user("u1"), bill });
+
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 1, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p1");
+  const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(study.id) })).json;
+  const money = async () => studyMoney(await repo.where("ledger", "studyId", study.id), await repo.get("studies", study.id));
+
+  // Into the experiment: the place is taken and £24 is charged.
+  await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill });
+  await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill });
+  assert.equal((await money()).spent, 24, "the place is charged");
+  assert.equal((await money()).placesLeft, 0, "and the study is full");
+
+  // They leave before finishing.
+  const out = await run(H.withdrawApplication, { repo, principal: user("p1"), params: { id: a.id }, bill });
+  assert.equal(out.status, 200);
+  assert.equal(out.json.refunded, true, "the researcher gets the place's money back");
+  assert.equal((await money()).spent, 0, "nothing is still charged for them");
+  assert.equal((await money()).placesLeft, 1, "and the place can be recruited again");
+  assert.equal((await repo.where("claims", "studyId", study.id)).length, 0, "the claim is released");
+
+  // Somebody else can now take it, which is the point of giving it back.
+  await participant(repo, "p2");
+  const b = (await run(H.apply, { repo, principal: user("p2"), body: applyBody(study.id) })).json;
+  await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: b.id }, pay, bill });
+  const second = await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: b.id }, pay, bill });
+  assert.equal(second.status, 200, "the freed place is usable");
+  assert.equal((await money()).spent, 24, "charged once, for the person who actually took it");
+});
+
+test("withdrawing after completing takes nothing back from the participant", async () => {
+  // Once a study is finished the reward is theirs. Withdrawing afterwards must not
+  // claw it back, or finishing would mean nothing.
+  const { stubStripe } = require("../src/lib/payouts");
+  const { stubBilling } = require("../src/lib/billing");
+  const { studyMoney } = require("../src/lib/money");
+  const pay = stubStripe();
+  const bill = stubBilling();
+  const repo = fresh();
+  await verifiedProfile(repo, "u1");
+  await H.billingSetup({ repo, principal: user("u1"), bill });
+
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 1, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p1");
+  const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(study.id) })).json;
+  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill });
+
+  const before = studyMoney(await repo.where("ledger", "studyId", study.id), await repo.get("studies", study.id));
+  assert.equal(before.released, 20, "the reward is theirs");
+
+  const out = await run(H.withdrawApplication, { repo, principal: user("p1"), params: { id: a.id }, bill });
+  assert.equal(out.json.refunded, false, "nothing is taken back");
+  const after = studyMoney(await repo.where("ledger", "studyId", study.id), await repo.get("studies", study.id));
+  assert.equal(after.released, 20, "and it is still theirs");
+  assert.equal(after.owing, 20, "still waiting to be withdrawn by them");
+});
+
+test("a disputed card charge is recorded and stops new places being taken", async () => {
+  // Without this, a chargeback is money leaving with no sign of it here, and the
+  // account that did it carries on taking places — each one a promise to pay somebody.
+  const { stubStripe } = require("../src/lib/payouts");
+  const { stubBilling } = require("../src/lib/billing");
+  const pay = stubStripe();
+  const bill = stubBilling();
+  const repo = fresh();
+  const me = await verifiedProfile(repo, "u1");
+  await H.billingSetup({ repo, principal: user("u1"), bill });
+
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 4, rewardEach: 20 },
+  })).json;
+  const start = async (who) => {
+    await participant(repo, who);
+    const a = (await run(H.apply, { repo, principal: user(who), body: applyBody(study.id) })).json;
+    await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill });
+    return run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill });
+  };
+  assert.equal((await start("p1")).status, 200, "a place can be taken normally");
+
+  // Stripe reports a dispute on that charge.
+  const out = await H.stripeEvent({
+    repo,
+    event: {
+      type: "charge.dispute.created",
+      data: { object: { id: "dp_1", charge: "ch_1", amount: 2400, reason: "fraudulent", status: "needs_response", metadata: { researcherId: me.id, studyId: study.id, applicationId: "a1" } } },
+    },
+  });
+  assert.equal(out.matched, true);
+  assert.equal(out.open, true);
+  const after = await repo.get("researchers", me.id);
+  assert.equal(after.disputes.length, 1);
+  assert.equal(after.disputes[0].reason, "fraudulent");
+
+  // No more places while it is open.
+  const blocked = await start("p2");
+  assert.equal(blocked.status, 402);
+  assert.match(blocked.json.error, /open card dispute/i);
+
+  // Resolved, and they can carry on.
+  await H.stripeEvent({
+    repo,
+    event: { type: "charge.dispute.closed", data: { object: { id: "dp_1", charge: "ch_1", amount: 2400, status: "won", metadata: { researcherId: me.id, studyId: study.id } } } },
+  });
+  assert.equal((await start("p3")).status, 200, "once closed, places can be taken again");
+
+  // And the same event twice does not stack up duplicates.
+  const dupe = { type: "charge.dispute.closed", data: { object: { id: "dp_1", charge: "ch_1", amount: 2400, status: "won", metadata: { researcherId: me.id } } } };
+  await H.stripeEvent({ repo, event: dupe });
+  await H.stripeEvent({ repo, event: dupe });
+  assert.equal((await repo.get("researchers", me.id)).disputes.length, 1, "one dispute, not three");
+
+  // None of it travels on a public profile.
+  assert.ok(!("disputes" in H.publicResearcher(await repo.get("researchers", me.id))));
+});
+
+test("a refund made in Stripe's dashboard is reconciled here", async () => {
+  // Otherwise the books disagree with Stripe silently, which is the worst way for
+  // books to be wrong.
+  const { stubStripe } = require("../src/lib/payouts");
+  const { stubBilling } = require("../src/lib/billing");
+  const { studyMoney } = require("../src/lib/money");
+  const pay = stubStripe();
+  const bill = stubBilling();
+  const repo = fresh();
+  await verifiedProfile(repo, "u1");
+  await H.billingSetup({ repo, principal: user("u1"), bill });
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 1, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p1");
+  const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(study.id) })).json;
+  await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill });
+  await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill });
+
+  const money = async () => studyMoney(await repo.where("ledger", "studyId", study.id), await repo.get("studies", study.id));
+  assert.equal((await money()).spent, 24);
+
+  const event = { type: "charge.refunded", data: { object: { id: "re_1", metadata: { studyId: study.id, applicationId: a.id } } } };
+  assert.equal((await H.stripeEvent({ repo, event })).matched, true);
+  assert.equal((await money()).spent, 0, "the books agree with Stripe");
+  assert.equal((await money()).placesLeft, 1, "and the place goes back");
+
+  // Stripe retries events, so the same one again must change nothing.
+  assert.equal((await H.stripeEvent({ repo, event })).matched, false);
+  assert.equal((await money()).spent, 0);
+  assert.equal((await repo.where("ledger", "studyId", study.id)).filter((e) => e.kind === "returned").length, 1);
+});
+
+test("a participant's Withdraw button works the moment Stripe says the account is ready", () => {
+  // Read from whichever shape arrived. Guessing "ready" wrongly means a button that
+  // fails at Stripe, so anything unrecognised reads as not ready.
+  const ready = H.payoutsReadyFrom;
+  assert.equal(ready({ capabilities: { transfers: "active" } }), true, "v1 active");
+  assert.equal(ready({ capabilities: { transfers: "inactive" } }), false, "v1 inactive");
+  assert.equal(
+    ready({ configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: "active" } } } } } }),
+    true,
+    "v2 active"
+  );
+  assert.equal(
+    ready({ configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: "inactive" } } } } } }),
+    false,
+    "v2 inactive"
+  );
+  assert.equal(ready({}), false, "nothing recognised is not ready");
+  assert.equal(ready(null), false);
+});
+
+test("payout readiness from an account event lands on the right participant", async () => {
+  const repo = fresh();
+  await H.putParticipant({ repo, principal: user("u-ev"), body: { name: "Pat Person", email: "pat@example.com", age: 30, country: "United Kingdom" } });
+
+  // An event for somebody this site has never heard of changes nothing.
+  assert.equal((await H.stripeEvent({ repo, event: { type: "account.updated", data: { object: { metadata: { userId: "nobody" } } } } })).matched, false);
+
+  const out = await H.stripeEvent({
+    repo,
+    event: { type: "account.updated", data: { object: { metadata: { userId: "u-ev" }, capabilities: { transfers: "active" } } } },
+  });
+  assert.equal(out.matched, true);
+  assert.equal(out.ready, true);
+  const [p] = await repo.where("participants", "userId", "u-ev");
+  assert.equal(p.payoutsReady, true);
+});
+
+test("an event nothing here handles is accepted rather than retried forever", async () => {
+  // Stripe sends more kinds than this endpoint subscribes to, and anything but a 200
+  // makes it keep trying.
+  const repo = fresh();
+  assert.deepEqual(await H.stripeEvent({ repo, event: { type: "invoice.paid", data: { object: {} } } }), { handled: null });
+});
+
+test("help-page mail goes to a mailbox that will know what to do with it", async () => {
+  // These two were the other way round: a general enquiry was routed to partners@ and a
+  // report to info@. Both now default to info@, and REPORT_EMAIL can split them off.
+  const to = H.contactTo;
+  assert.equal(to("general"), "info@humainlabs.org");
+  assert.equal(to("report"), "info@humainlabs.org");
+  assert.ok(!/partners@/.test(to("general")), "partnerships is not the help desk");
+  assert.ok(!/partners@/.test(to("report")), "nor where a concern should land");
+
+  process.env.REPORT_EMAIL = "conduct@humainlabs.org";
+  try {
+    assert.equal(to("report"), "conduct@humainlabs.org", "a dedicated mailbox needs no deploy");
+    assert.equal(to("general"), "info@humainlabs.org", "and does not move general mail");
+  } finally {
+    delete process.env.REPORT_EMAIL;
+  }
+});
+
+test("no address printed on the site points at a domain that cannot receive mail", () => {
+  // privacyEmail was privacy@humain.example — a reserved domain, printed on the privacy
+  // policy as how to exercise a data-protection right. It could only ever bounce.
+  const src = fs.readFileSync(path.join(__dirname, "../../web/src/lib/site.js"), "utf8");
+  for (const bad of [".example", "example.com", "@humain.example"]) {
+    assert.ok(!src.includes(bad), `site.js still contains ${bad}`);
+  }
+  // And the one placeholder that cannot be guessed is still marked, so it is not
+  // mistaken for a real value.
+  assert.match(src, /\[Registered office address\]/, "the registered office is still to fill in");
 });

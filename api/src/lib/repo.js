@@ -5,7 +5,7 @@
  */
 // The ledger is partitioned by study, because every question asked of it — what has
 // this study committed, what does it still owe — is a question about one study.
-const PARTITION = { researchers: "id", participants: "id", groups: "id", studies: "id", applications: "studyId", ledger: "studyId", uptime: "id", limits: "id", votes: "id", standings: "id", photos: "id", accounts: "id" };
+const PARTITION = { researchers: "id", participants: "id", groups: "id", studies: "id", applications: "studyId", ledger: "studyId", uptime: "id", limits: "id", votes: "id", standings: "id", photos: "id", accounts: "id", claims: "studyId" };
 const QUERYABLE = new Set(["id", "userId", "researcherId", "studyId", "ownerId", "handle", "groupId", "publicId"]);
 
 /**
@@ -92,6 +92,24 @@ function cosmosRepo() {
       await (await c(name)).items.upsert(doc);
       return doc;
     },
+    /**
+     * Write a document only if its id is not already taken. True if this call wrote it.
+     *
+     * The one atomic operation available here, and the only way to settle a race over
+     * something there is a fixed number of. Read-then-write cannot: two requests both
+     * read "one place left", both decide they may have it, and both write. Cosmos
+     * refuses a create when the id exists in that partition, so exactly one of the two
+     * callers is told it won.
+     */
+    async claim(name, doc) {
+      try {
+        await (await c(name)).items.create(doc);
+        return true;
+      } catch (e) {
+        if (e.code === 409) return false;
+        throw e;
+      }
+    },
     async remove(name, id, pk) {
       const part = partitionFor(name, id, pk);
       try { await (await c(name)).item(id, part).delete(); } catch (e) { if (e.code !== 404) throw e; }
@@ -110,6 +128,12 @@ function memoryRepo(seed = {}) {
     async where(name, field, value) { return [...data[name].values()].filter((d) => d[field] === value).map(clone); },
     async get(name, id, pk) { partitionFor(name, id, pk); return clone(data[name].get(id)); },
     async upsert(name, doc) { data[name].set(doc.id, clone(doc)); return doc; },
+    // Same contract as the Cosmos one: only the first caller for an id writes.
+    async claim(name, doc) {
+      if (data[name].has(doc.id)) return false;
+      data[name].set(doc.id, clone(doc));
+      return true;
+    },
     async remove(name, id, pk) { partitionFor(name, id, pk); data[name].delete(id); },
   };
 }
