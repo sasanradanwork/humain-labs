@@ -1931,7 +1931,11 @@ async function advanceApplication({ repo, principal, params, pay, bill, now = Da
   // and the money stays owed to them — it is theirs either way, and the researcher's
   // action must not fail over somebody else's paperwork.
   let payment = null;
-  if (next === STAGE_DONE) payment = await payEarned(repo, pay, doc, now);
+  // Finishing the study releases the money to the participant, but does not send it.
+  // It sits as their balance until they ask for it — which is how people expect to be
+  // paid for small amounts: let it build up, take it when it is worth taking, rather
+  // than a separate bank transfer for every £20.
+  void payEarned;
 
   return ok({ id: a.id, stage: next, stageDates: doc.stageDates, ...(payment ? { payment } : {}) });
 }
@@ -2471,6 +2475,24 @@ async function payEarned(repo, pay, application, now = Date.now()) {
 async function payoutSweep({ repo, principal, pay, now = Date.now() }) {
   const me = await mustBeParticipant(repo, principal);
   if (!pay) throw new HttpError(503, PAYOUTS_OFF);
+
+  // This is the withdraw button. Money is released to a participant when a study
+  // finishes and then waits here, because a separate bank transfer for every £20 is
+  // not what anyone wants — they let it build and take it when it is worth taking.
+  //
+  // The refusals below are the difference between a button that works and one that
+  // appears to do nothing: without them, asking with no balance, no payout details or
+  // half-finished onboarding all returned a cheerful zero.
+  if (!me.stripeAccountId) throw new HttpError(409, "Set up payouts first, so we know where to send it.");
+  if ((await owedTo(repo, principal.userId)) <= 0) throw new HttpError(409, "There's nothing to withdraw at the moment.");
+  try {
+    const state = await pay.accountState({ accountId: me.stripeAccountId });
+    if (!state.ready)
+      throw new HttpError(409, "Your payout details aren't finished yet. Complete them and the money will be waiting.");
+  } catch (e) {
+    throw fromStripe(e, "Stripe wouldn't confirm your payout details");
+  }
+
   const mine = await repo.where("applications", "userId", principal.userId);
   let sent = 0;
   let pence = 0;
@@ -2481,7 +2503,7 @@ async function payoutSweep({ repo, principal, pay, now = Date.now() }) {
       pence += out.pence;
     }
   }
-  return ok({ sent, paid: pounds(pence), account: me.stripeAccountId ? "ready" : "none" });
+  return ok({ sent, paid: pounds(pence), stillOwed: pounds(await owedTo(repo, principal.userId)), account: "ready" });
 }
 
 /* ================= contact ================= */

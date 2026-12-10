@@ -2592,7 +2592,7 @@ test("the web and API copies of the money rules agree", async () => {
   assert.equal(after.owing, 0, "earned and sent, so nothing is outstanding");
 });
 
-test("a participant is paid when the study completes, and not before", async () => {
+test("finishing a study makes the money theirs; withdrawing is what sends it", async () => {
   const { stubStripe } = require("../src/lib/payouts");
   const pay = stubStripe();
   const repo = fresh();
@@ -2626,19 +2626,29 @@ test("a participant is paid when the study completes, and not before", async () 
   for (let i = 0; i < 3; i++) await step();
   assert.equal((await mine()).json.owed, 0);
 
-  // Completed: earned and, because their account is ready, sent at once.
+  // Completed: the money is theirs, and waits for them to ask for it.
   const done = await step();
   assert.equal(done.status, 200);
-  assert.equal(done.json.payment.paid, true);
-  assert.equal(done.json.payment.pence, 2000);
-  const state = await mine();
-  assert.equal(state.json.owed, 0, "sent, so nothing is outstanding");
+  assert.equal((await mine()).json.owed, 20, "earned and waiting, not sent on its own");
 
-  const book = (await run(H.studyMoneyView, { repo, principal: user("u1"), params: { id: study.id } })).json;
+  let book = (await run(H.studyMoneyView, { repo, principal: user("u1"), params: { id: study.id } })).json;
   assert.equal(book.released, 20);
+  assert.equal(book.paid, 0, "nothing has moved yet");
+  assert.equal(book.owing, 20);
+
+  // Now they ask for it.
+  const got = await run(H.payoutSweep, { repo, principal: user("p1"), pay });
+  assert.equal(got.status, 200);
+  assert.equal(got.json.paid, 20);
+  assert.equal(got.json.stillOwed, 0);
+  assert.equal((await mine()).json.owed, 0);
+
+  book = (await run(H.studyMoneyView, { repo, principal: user("u1"), params: { id: study.id } })).json;
   assert.equal(book.paid, 20);
-  assert.equal(book.owing, 0);
   assert.equal(book.entries.filter((e) => e.kind === "paid").length, 1, "paid once, not twice");
+
+  // Asking again when the balance is empty is refused rather than sending nothing.
+  assert.equal((await run(H.payoutSweep, { repo, principal: user("p1"), pay })).status, 409);
 });
 
 test("earning and being paid are separate: no bank details yet means owed, never lost", async () => {
@@ -2657,8 +2667,10 @@ test("earning and being paid are separate: no bank details yet means owed, never
   let last;
   for (let i = 0; i < 4; i++) last = await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay });
   assert.equal(last.status, 200, "the researcher's step must not fail over the participant's paperwork");
-  assert.equal(last.json.payment.paid, false);
-  assert.equal(last.json.payment.why, "no-account");
+
+  // Without payout details there is nothing to withdraw to, and saying so is better
+  // than a transfer that fails somewhere they cannot see.
+  assert.equal((await run(H.payoutSweep, { repo, principal: user("p2"), pay })).status, 409);
 
   // It is theirs all the same.
   const owed = await run(H.payoutState, { repo, principal: user("p2"), pay });
@@ -2675,10 +2687,11 @@ test("earning and being paid are separate: no bank details yet means owed, never
   assert.equal(swept.json.paid, 20);
   assert.equal((await run(H.payoutState, { repo, principal: user("p2"), pay })).json.owed, 0);
 
-  // Sweeping again sends nothing: it pays what is owed, and nothing is.
+  // Asking again is refused rather than answered with a cheerful zero, which is what
+  // made the button look broken: it appeared to do nothing and said nothing.
   const again = await run(H.payoutSweep, { repo, principal: user("p2"), pay });
-  assert.equal(again.json.sent, 0);
-  assert.equal(again.json.paid, 0);
+  assert.equal(again.status, 409);
+  assert.match(again.json.error, /nothing to withdraw/i);
 
   // With no payment service at all, the stage still advances and the money is still
   // recorded as owed — the site does not stop because Stripe is not configured.
@@ -3213,4 +3226,23 @@ test("an account opened as a business is replaced, not reused", async () => {
   const keep = await H.payoutSetup({ repo, principal: user("u-redo"), body: { returnUrl: "https://x.test/back" }, pay });
   assert.match(keep.json.url, /acct_live$/);
   assert.equal(made.length, 0, "nothing new is opened");
+});
+
+test("reading an account asks for its identity in the form Stripe understands", async () => {
+  // include uses indexed array parameters. A comma-separated list is not rejected —
+  // Stripe just returns null for the parts that were not asked for, so the account
+  // looks typeless and capability-less and every check on it silently passes.
+  const { payouts } = require("../src/lib/payouts");
+  const seen = [];
+  const pay = payouts({
+    key: "sk_test_pretend",
+    http: async (url) => {
+      seen.push(url);
+      return { ok: true, status: 200, json: async () => ({ id: "acct_1", identity: { entity_type: "individual" } }) };
+    },
+  });
+  const state = await pay.accountState({ accountId: "acct_1" });
+  assert.match(seen[0], /include%5B0%5D=identity|include\[0\]=identity/, "indexed, not comma-separated");
+  assert.ok(!/include=identity,/.test(seen[0]), "the comma form returns nulls and tells you nothing");
+  assert.equal(state.entityType, "individual", "which is what makes the business-account check work at all");
 });

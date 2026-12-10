@@ -161,7 +161,15 @@ async function onboardingLink({ key, accountId, refreshUrl, returnUrl, http }) {
 
 /** Where an account has got to. Asked after onboarding, and on account.updated. */
 async function accountState({ key, accountId, http }) {
-  const a = await call(key, `/v2/core/accounts/${encodeURIComponent(accountId)}?include=identity,configuration.recipient,requirements`, {
+  // Indexed array parameters, not a comma-separated list. Getting this wrong does not
+  // fail: Stripe simply returns null for everything that was not asked for, so the
+  // account comes back looking like it has no identity and no capabilities. That reads
+  // as "nothing to see" rather than "you asked wrongly", which is the worst kind of
+  // mistake — the caller believes the answer.
+  const include = ["identity", "configuration.recipient", "requirements"]
+    .map((v, i) => `include[${i}]=${encodeURIComponent(v)}`)
+    .join("&");
+  const a = await call(key, `/v2/core/accounts/${encodeURIComponent(accountId)}?${include}`, {
     method: "GET",
     http,
   });

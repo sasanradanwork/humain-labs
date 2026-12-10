@@ -367,19 +367,20 @@ function Payouts() {
       <h2>Getting paid</h2>
       <p className="hint">
         Your bank details go to Stripe, who handle the payment, and never to us. A reward is yours as soon as the
-        researcher marks your part complete — if your details aren't set up by then, it waits here until they are.
+        researcher marks your part complete. It stays here until you withdraw it, so you can let a few studies add up
+        rather than taking each one separately.
       </p>
 
       <div className="pay-state">
         <div className="pay-owed">
           <span className="pay-owed-n">{gbp(state.owed)}</span>
-          <span className="pay-owed-l">{state.owed > 0 ? "earned and waiting" : "waiting to be sent"}</span>
+          <span className="pay-owed-l">{state.owed > 0 ? "yours to withdraw" : "nothing waiting"}</span>
         </div>
         <p className="pay-says">
           {!state.hasAccount
             ? "You haven't set up payouts yet. It takes a couple of minutes and only has to be done once."
             : state.ready
-              ? "Your account is ready. Anything you earn is sent automatically."
+              ? "Your details are set up. Money builds up here as studies finish — withdraw it whenever you like."
               : "Stripe still needs something from you before money can be sent."}
         </p>
         <div className="pay-do">
@@ -390,7 +391,7 @@ function Payouts() {
           )}
           {state.ready && state.owed > 0 && (
             <button type="button" className="btn btn-solid" disabled={busy} onClick={() => go("sweep")}>
-              Send me {gbp(state.owed)}
+              Withdraw {gbp(state.owed)}
             </button>
           )}
           {state.ready && state.owed <= 0 && <span className="small soft">Nothing waiting.</span>}
