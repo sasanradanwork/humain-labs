@@ -1,5 +1,6 @@
 // The researcher side: directory, group pages, the group editor and the researcher area.
 import { useEffect, useRef, useState } from "react";
+import { loadStripe } from "../lib/stripejs.js";
 import { PubFigures } from "../components/charts.jsx";
 import { PhotoField } from "../components/photo.jsx";
 import { Avatar, Icon, LinkedInLink, ScholarLink, Cover, DeadlinePill, VerifiedBadge, UnverifiedBadge, sortByName } from "../components/ui.jsx";
@@ -1521,6 +1522,12 @@ function DoiAdd({ onAdd, known, names }) {
 /**
  * The card a researcher's places are charged against.
  *
+ * Note for anyone editing this: the panel sits inside the profile editor's own form,
+ * and a form cannot contain another. The card fields are laid out with plain divs and
+ * type="button" for that reason. Wrapping them in a <form> makes the browser treat
+ * "Save card" as a submit of the profile instead — the profile saves, the panel
+ * re-renders, and the half-entered card disappears.
+ *
  * Nothing is taken when a study is posted. A place costs money the moment somebody
  * starts the experiment, and that is when this card is charged — so a study that
  * recruits two people out of twenty pays for two. The card is kept at Stripe; the
@@ -1530,6 +1537,52 @@ function PaymentCard() {
   const { backend, toast } = useUI();
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
+  // Where Stripe's own card fields go once the person asks for them.
+  const [form, setForm] = useState(null);
+  const mount = useRef(null);
+  const elements = useRef(null);
+  const stripe = useRef(null);
+
+  // Stripe draws the fields inside its own frame, so it needs telling what the page
+  // looks like — otherwise the card sits in a white box on a dark page.
+  const stripeLook = () => {
+    const css = getComputedStyle(document.body);
+    const pick = (n, fallback) => (css.getPropertyValue(n) || "").trim() || fallback;
+    return {
+      theme: document.documentElement.classList.contains("dark") ? "night" : "stripe",
+      variables: {
+        colorPrimary: pick("--blue", "#4C6FFF"),
+        colorBackground: pick("--paper-2", "#141B2C"),
+        colorText: pick("--ink", "#E7EAF3"),
+        fontFamily: pick("--sans", "system-ui, sans-serif"),
+        borderRadius: "10px",
+      },
+    };
+  };
+
+  // Put Stripe's fields on the page once there is a secret to attach them to.
+  useEffect(() => {
+    if (!form || !mount.current) return;
+    let alive = true;
+    (async () => {
+      try {
+        const sdk = await loadStripe(form.publishableKey);
+        if (!alive) return;
+        stripe.current = sdk;
+        elements.current = sdk.elements({ clientSecret: form.clientSecret, appearance: stripeLook() });
+        elements.current.create("payment", { layout: "tab" }).mount(mount.current);
+      } catch (e) {
+        if (alive) {
+          toast(e.message);
+          setForm(null);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+      elements.current = null;
+    };
+  }, [form]);
 
   const look = async () => {
     try {
@@ -1557,13 +1610,71 @@ function PaymentCard() {
     }
   };
 
+  // Ask the server for a secret, then show Stripe's fields. Nothing is saved yet.
+  const startCard = async () => {
+    setBusy(true);
+    try {
+      const r = await backend.addCard();
+      if (r.stub) {
+        toast("Card saved.");
+        await look();
+      } else if (r.clientSecret) {
+        setForm({ clientSecret: r.clientSecret, publishableKey: r.publishableKey || state.publishableKey });
+      } else {
+        toast("Couldn't start adding a card. Try again in a moment.");
+      }
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Hand the card to Stripe. It never reaches this site, so all that comes back is
+  // whether it worked.
+  const saveCard = async () => {
+    if (!stripe.current || !elements.current) return;
+    setBusy(true);
+    try {
+      const { error } = await stripe.current.confirmSetup({
+        elements: elements.current,
+        redirect: "if_required",
+      });
+      // Stripe's own wording is more precise than anything written here, and it is
+      // what the person can act on: a wrong number, an expired card, a bank refusing.
+      if (error) return void toast(error.message || "That card couldn't be saved.");
+      await backend.confirmCard();
+      setForm(null);
+      toast("Card saved.");
+      await look();
+    } catch (err) {
+      toast(err.message || "That card couldn't be saved.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="acct-panel">
       <h2>Payment card</h2>
-      {!state.billing ? (
-        <p className="small soft">
-          Card payments aren't switched on yet. You can post studies and recruit; nothing is charged.
-        </p>
+      {form ? (
+        <div className="pay-form">
+          <p className="small soft">
+            Your card goes straight to Stripe — it doesn't pass through HumAIn Labs, and we only ever see the last
+            four digits.
+          </p>
+          <div className="pay-fields" ref={mount} />
+          <div className="actions">
+            <button type="button" className="btn btn-solid" disabled={busy} onClick={saveCard}>
+              {busy ? "Saving…" : "Save card"}
+            </button>
+            <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : !state.billing ? (
+        <p className="small soft">{state.why || "Card payments aren't switched on yet. You can post studies and recruit; nothing is charged."}</p>
       ) : state.saved ? (
         <>
           <p className="acct-have">
@@ -1575,7 +1686,7 @@ function PaymentCard() {
             starts your study. Never before.
           </p>
           <div className="actions">
-            <button type="button" className="btn" disabled={busy} onClick={() => act(() => backend.addCard(), "Card replaced.")}>
+            <button type="button" className="btn" disabled={busy} onClick={startCard}>
               Replace card
             </button>
             <button type="button" className="btn btn-danger" disabled={busy} onClick={() => act(() => backend.removeCard(), "Card removed.")}>
@@ -1589,8 +1700,8 @@ function PaymentCard() {
             You'll need a card before anyone can start your study. It's charged for one place at a time, as each
             person starts — never up front, and nothing at all if nobody takes part.
           </p>
-          <button type="button" className="btn btn-solid" disabled={busy} onClick={() => act(() => backend.addCard(), "Card saved.")}>
-            {busy ? "Saving…" : "Add a card"}
+          <button type="button" className="btn btn-solid" disabled={busy} onClick={startCard}>
+            {busy ? "Just a moment…" : "Add a card"}
           </button>
         </>
       )}

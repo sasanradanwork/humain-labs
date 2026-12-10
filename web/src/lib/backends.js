@@ -182,7 +182,10 @@ function docBackend(store, kind) {
       return { billing: false, saved: false, feePercent: `${Math.round(PLATFORM_FEE_RATE * 100)}%` };
     },
     async addCard() {
-      throw new UserError("Cards can't be added in the preview. The live site takes payment through Stripe.");
+      throw new UserError("Cards can't be added in the preview — a real card has to go to Stripe, and the preview has no connection to them.");
+    },
+    async confirmCard() {
+      throw new UserError("Cards can't be added in the preview.");
     },
     async removeCard() {
       throw new UserError("Cards can't be changed in the preview.");
@@ -1161,11 +1164,24 @@ function azureBackend() {
     async billing() {
       return api("GET", "billing");
     },
+    /**
+     * Begin saving a card. Returns the client secret the browser needs to hand the
+     * card to Stripe; the form itself is put up by the page, because the card must go
+     * from the person's keyboard to Stripe without passing through this site.
+     *
+     * The stand-in has no browser step, so it finishes here.
+     */
     async addCard() {
       const r = await api("POST", "billing/card");
-      // With a real key the browser confirms the card with Stripe first; the
-      // stand-in has already saved it, so confirming now finishes the flow.
-      if (r.stub) await api("POST", "billing/card/confirm");
+      if (r.stub) {
+        await api("POST", "billing/card/confirm");
+        await self.after();
+      }
+      return r;
+    },
+    /** Called once Stripe says the card is saved, to copy its last four digits over. */
+    async confirmCard() {
+      const r = await api("POST", "billing/card/confirm");
       await self.after();
       return r;
     },

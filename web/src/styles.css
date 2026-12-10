@@ -2774,5 +2774,6 @@ header .who-name{border-radius:12px}
 .bell-x:disabled{cursor:default;opacity:.5}
 @media (hover:none){.bell-x{opacity:1}}
 @media (prefers-reduced-motion:reduce){.bell-x{transition:none}}
+.pay-fields{margin:14px 0 4px;min-height:80px}
 .acct-have{font-size:1.02rem}
 .acct-brand{text-transform:capitalize}

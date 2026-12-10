@@ -28,12 +28,16 @@ const styles = [...new Set(hashesOf("style"))];
 const policy = [
   "default-src 'self'",
   // 'self' covers the two vendored map files; the hashes cover what is inlined.
-  `script-src 'self' ${scripts.join(" ")}`,
+  // js.stripe.com is the one script fetched from anywhere else, and only when a
+  // researcher is adding a card: it puts the card fields in a frame Stripe owns so
+  // the number never reaches this site.
+  `script-src 'self' https://js.stripe.com ${scripts.join(" ")}`,
   `style-src 'self' ${styles.join(" ")}`,
   "font-src 'self'",
   // data: is how the favicon and generated images are carried; blob: is for downloads.
   "img-src 'self' data: blob:",
-  "connect-src 'self'",
+  // The card is sent straight from that frame to Stripe.
+  "connect-src 'self' https://api.stripe.com",
   // Stripe collects card details in its own frame, and nothing else may frame us.
   "frame-src https://js.stripe.com https://hooks.stripe.com",
   "form-action 'self'",

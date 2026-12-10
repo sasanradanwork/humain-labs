@@ -1953,7 +1953,13 @@ async function advanceApplication({ repo, principal, params, pay, bill, now = Da
  */
 async function billingState({ repo, principal, bill }) {
   const me = await needResearcher(repo, principal);
-  if (!bill) return ok({ billing: false, saved: false, feePercent: FEE_PERCENT });
+  if (!bill)
+    return ok({
+      billing: false,
+      saved: false,
+      feePercent: FEE_PERCENT,
+      why: "Card payments aren't switched on for this site yet. Nothing is charged, and you can still post studies and recruit.",
+    });
   let card = { saved: false };
   if (me.stripeCustomerId) {
     try {
@@ -1964,7 +1970,15 @@ async function billingState({ repo, principal, bill }) {
       card = { saved: !!me.cardPaymentMethodId, brand: me.cardBrand || "card", last4: me.cardLast4 || "", unknown: true };
     }
   }
-  return ok({ billing: true, stub: !!bill.stub, feePercent: FEE_PERCENT, ...card });
+  return ok({
+    billing: true,
+    stub: !!bill.stub,
+    feePercent: FEE_PERCENT,
+    // Safe to hand out: this is the key the browser uses to send a card straight to
+    // Stripe, and it cannot move money or read anything on its own.
+    publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || "",
+    ...card,
+  });
 }
 
 /**
@@ -1973,7 +1987,10 @@ async function billingState({ repo, principal, bill }) {
  */
 async function billingSetup({ repo, principal, bill }) {
   const me = await needResearcher(repo, principal);
-  if (!bill) throw new HttpError(503, "Card payments aren't set up on this deployment yet.");
+  if (!bill)
+    throw new HttpError(503, "Card payments aren't switched on for this site yet, so there's nothing to add a card to. Nothing is being charged in the meantime.");
+  if (!bill.stub && !process.env.STRIPE_PUBLISHABLE_KEY)
+    throw new HttpError(503, "Card payments are half set up: the secret key is in place but STRIPE_PUBLISHABLE_KEY is missing, and the browser needs it to send a card to Stripe.");
   let customerId = me.stripeCustomerId;
   if (!customerId) {
     const payer = await bill.createPayer({ email: me.email, name: me.name, userId: principal.userId });
@@ -2256,7 +2273,11 @@ async function identityEvent({ repo, event }) {
  * the study was completed. These handlers only move what is already earned.
  */
 
-const PAYOUTS_OFF = "We can't set up payouts at the moment. Try again shortly, or get in touch.";
+// "Try again shortly" was the wrong thing to say: waiting never fixes a missing key,
+// and it sent people back to press the button again for nothing. Say what is actually
+// true — the site cannot pay out yet — and make clear nothing they earn is lost.
+const PAYOUTS_OFF =
+  "Payouts aren't switched on for this site yet, so there's nothing to set up at the moment. Anything you earn is recorded and will be waiting when they are.";
 
 async function mustBeParticipant(repo, principal) {
   const me = await myParticipant(repo, principal);
