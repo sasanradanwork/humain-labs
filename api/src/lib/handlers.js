@@ -2496,14 +2496,41 @@ async function payoutSweep({ repo, principal, pay, now = Date.now() }) {
   const mine = await repo.where("applications", "userId", principal.userId);
   let sent = 0;
   let pence = 0;
+  const refused = [];
   for (const a of mine) {
     const out = await payEarned(repo, pay, a, now);
     if (out.paid) {
       sent++;
       pence += out.pence;
+    } else if (out.why && out.why !== "nothing-owed") {
+      refused.push(out.error || out.why);
     }
   }
-  return ok({ sent, paid: pounds(pence), stillOwed: pounds(await owedTo(repo, principal.userId)), account: "ready" });
+
+  // Nothing moved, so this was not a withdrawal.
+  //
+  // payEarned deliberately swallows its failures — it is called during the
+  // researcher's stage advance, where a problem at Stripe must not undo their work.
+  // That is right there and wrong here: a person who pressed Withdraw needs to know
+  // it did not happen, and "Withdrew £0.00 — on its way" is the worst possible answer,
+  // because it says the money is coming when nothing was sent.
+  if (pence === 0) {
+    const why = refused[0];
+    throw new HttpError(
+      502,
+      why
+        ? `Your withdrawal didn't go through: ${why}. Nothing has left your balance — it's still yours to withdraw.`
+        : "Your withdrawal didn't go through, and nothing has left your balance. Try again shortly, or get in touch if it keeps happening."
+    );
+  }
+
+  return ok({
+    sent,
+    paid: pounds(pence),
+    stillOwed: pounds(await owedTo(repo, principal.userId)),
+    // Some of it moved and some did not: the person should hear about the rest.
+    trouble: refused.slice(0, 2),
+  });
 }
 
 /* ================= contact ================= */

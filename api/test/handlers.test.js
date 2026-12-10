@@ -3246,3 +3246,40 @@ test("reading an account asks for its identity in the form Stripe understands", 
   assert.ok(!/include=identity,/.test(seen[0]), "the comma form returns nulls and tells you nothing");
   assert.equal(state.entityType, "individual", "which is what makes the business-account check work at all");
 });
+
+test("a withdrawal that moves no money says so, instead of claiming £0.00 is on its way", async () => {
+  // payEarned swallows its failures on purpose — it runs during the researcher's stage
+  // advance, where a problem at Stripe must not undo their work. The withdraw button
+  // then reported that silence as success: "Withdrew £0.00 — on its way to your
+  // account", which tells someone money is coming when none was sent.
+  const repo = fresh();
+  await verifiedProfile(repo, "u-w1");
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u-w1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 2, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p-w1");
+  const a = (await run(H.apply, { repo, principal: user("p-w1"), body: applyBody(study.id) })).json;
+
+  // An account Stripe calls ready, which refuses the transfer when it comes to it —
+  // exactly what a sandbox account with no bank details behind it does.
+  const pay = {
+    async createRecipient() { return { id: "acct_sand" }; },
+    async onboardingLink() { return { url: "https://connect.stripe.com/x" }; },
+    async accountState() { return { id: "acct_sand", entityType: "individual", ready: true, submitted: true, needs: [], disabled: null }; },
+    async sendReward() { const e = new Error("Your destination account needs to have at least one of the following capabilities enabled: transfers."); e.status = 400; throw e; },
+  };
+
+  await run(H.payoutSetup, { repo, principal: user("p-w1"), body: { returnUrl: "https://humainlabs.org/#/payouts" }, pay });
+  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u-w1"), params: { id: a.id }, pay });
+  assert.equal((await run(H.payoutState, { repo, principal: user("p-w1"), pay })).json.owed, 20, "earned and waiting");
+
+  const tried = await run(H.payoutSweep, { repo, principal: user("p-w1"), pay });
+  assert.equal(tried.status, 502);
+  assert.match(tried.json.error, /didn't go through/i);
+  assert.match(tried.json.error, /capabilities enabled: transfers/, "Stripe's own reason reaches the person");
+  assert.match(tried.json.error, /still yours to withdraw/, "and they are told the money is not lost");
+
+  // The balance is untouched, so they can try again once it is sorted.
+  assert.equal((await run(H.payoutState, { repo, principal: user("p-w1"), pay })).json.owed, 20);
+});
