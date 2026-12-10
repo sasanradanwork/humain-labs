@@ -5,7 +5,7 @@ import { StepArt } from "../components/stepart.jsx";
 import { HeroArt } from "../components/heroart.jsx";
 import { Cover, DeadlinePill, Flag, Icon, Spark, TrendChips, VerifiedBadge } from "../components/ui.jsx";
 import { Globe } from "../components/globe.jsx";
-import { StudyAction, StudyCard, Toolbar, studyTrend, ApplicationStages } from "../components/cards.jsx";
+import { MineSection, ScopeTabs, StudyAction, StudyCard, Toolbar, studyTrend, ApplicationStages } from "../components/cards.jsx";
 import { AUTH, S, byId, role, setIntent, studyGroupName, studyVerified } from "../lib/store.js";
 import { MIN_PASSWORD } from "../lib/password.js";
 import { ChangePassword, CloseAccount } from "../components/account.jsx";
@@ -486,6 +486,14 @@ function Spotlight({ entry: { s, t }, rank, onApply }) {
 /* ================= studies ================= */
 export function Studies({ filters, setFilters, onApply, onNewStudy, onVerify }) {
   const f = filters;
+  const [scope, setScope] = useState("all");
+  // A researcher's own studies, including the ones that have finished — which is the
+  // part the public list cannot show, since it only carries what is open.
+  const me = AUTH.researcher;
+  const mine = me ? S.studies.filter((s) => s.researcherId === me.id) : [];
+  const done = (s) => s.closesAt && String(s.closesAt) < new Date().toISOString().slice(0, 10);
+  const mineOpen = mine.filter((s) => !done(s));
+  const minePast = mine.filter(done);
   const list = visibleStudies()
     .filter(
       (s) =>
@@ -515,6 +523,16 @@ export function Studies({ filters, setFilters, onApply, onNewStudy, onVerify }) 
         )}
       </PageHero>
       <div className="wrap">
+      <ScopeTabs scope={scope} setScope={setScope} mineCount={mine.length} labels={["All studies", "Your studies"]} />
+      {scope === "mine" ? (
+        <MineSection
+          open={mineOpen}
+          past={minePast}
+          pastLabel={["finished study", "finished studies"]}
+          renderCard={(s) => <StudyCard key={s.id} study={s} onApply={onApply} />}
+          empty="None of your studies are open right now."
+        />
+      ) : (
       <Toolbar
         page="studies"
         filters={filters}
@@ -534,6 +552,7 @@ export function Studies({ filters, setFilters, onApply, onNewStudy, onVerify }) 
           <StudyCard key={s.id} study={s} onApply={onApply} />
         ))}
       </Toolbar>
+      )}
       </div>
     </>
   );

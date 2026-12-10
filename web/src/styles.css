@@ -2768,6 +2768,29 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .acct-panel h2{margin:0 0 8px;font-size:1rem}
 .acct-panel p{margin:0 0 12px;line-height:1.55}
 .acct-panel .actions{margin-top:12px;display:flex;gap:10px;flex-wrap:wrap}
+/* Choosing between everything and your own, above the filters on a directory page.
+   A quiet pill pair: it picks the set, so it should not compete with the filters that
+   narrow it, nor with the page's own call to action. */
+.scope{display:inline-flex;gap:4px;padding:4px;margin:0 0 14px;border-radius:14px;background:var(--wash)}
+.scope-tab{font:inherit;font-size:.86rem;font-weight:600;border:0;border-radius:10px;padding:.42rem .85rem;
+  background:transparent;color:var(--ink-soft);cursor:pointer;display:inline-flex;align-items:center;gap:7px;
+  transition:background .16s ease,color .16s ease}
+.scope-tab:hover{color:var(--ink)}
+.scope-tab.on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.scope-tab:focus-visible{outline:2px solid #93A5FF;outline-offset:2px}
+.scope-n{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--paper-2);
+  color:var(--ink-soft);font-size:.7rem;line-height:18px;text-align:center}
+.scope-tab.on .scope-n{background:var(--blue);color:#fff}
+.mine-past{margin-top:22px}
+.mine-past .grid.is-past{margin-top:14px;opacity:.72}
+.own-links{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+@media (prefers-reduced-motion:reduce){.scope-tab{transition:none}}
+
+/* The avatar as an icon button: the same corner as .btn so it sits level with the bell
+   and the theme toggle beside it, rather than reading as a different sort of control. */
+.avatar-square{border-radius:12px}
+header .who-name{border-radius:12px}
+
 /* The dismiss X on a notification. Tucked to the top-right of its row and quiet until
    the row is hovered or it is focused, so it never competes with the row's own action;
    the hit area stays finger-sized whatever it looks like. */

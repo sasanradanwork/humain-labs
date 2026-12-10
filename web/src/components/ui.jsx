@@ -123,11 +123,18 @@ export const Icon = {
   ),
   // The social network's logo. Named xcom, not x: a second `x` key here silently
   // replaced the close cross above it, so every remove button drew this instead.
+  signout: () => (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14.5 3.5h3a2.5 2.5 0 0 1 2.5 2.5v12a2.5 2.5 0 0 1-2.5 2.5h-3" />
+      <path d="M10 16.5 14.5 12 10 7.5" />
+      <path d="M14.5 12H3.5" />
+    </svg>
+  ),
   instagram: () => (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="2.5" y="2.5" width="19" height="19" rx="5.4" />
-      <circle cx="12" cy="12" r="4.1" />
-      <circle cx="17.4" cy="6.6" r="1.15" fill="currentColor" stroke="none" />
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.05" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="1.7" y="1.7" width="20.6" height="20.6" rx="5.9" />
+      <circle cx="12" cy="12" r="4.7" />
+      <circle cx="17.9" cy="6.1" r="1.3" fill="currentColor" stroke="none" />
     </svg>
   ),
   xcom: () => (
@@ -339,11 +346,18 @@ export function Flag({ country, size = 15 }) {
  * The initials stay underneath rather than being swapped out, so a slow or missing
  * picture leaves a face-shaped thing in the layout instead of a hole.
  */
-export function Avatar({ name, size = 40, src = null }) {
+/**
+ * Someone's face, or their initials where there is no photo.
+ *
+ * `square` gives it the rounded-square of an icon button instead of a circle, for the
+ * one place it sits in a row of them — in the header beside the bell, where a circle
+ * among squares reads as a different kind of control rather than the same one.
+ */
+export function Avatar({ name, size = 40, src = null, square = false }) {
   const t = hash(name) % 5;
   return (
     <span
-      className={"avatar" + (src ? " has-photo" : "")}
+      className={"avatar" + (src ? " has-photo" : "") + (square ? " avatar-square" : "")}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.38), background: `var(--t${t}b)`, color: `var(--t${t}f)` }}
       aria-hidden="true"
     >

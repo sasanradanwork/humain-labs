@@ -400,3 +400,72 @@ export function ContactReveal({ handle }) {
     </div>
   );
 }
+
+/**
+ * Switching a directory page between everything and your own.
+ *
+ * Both the studies and the groups page are built for finding other people's work, and
+ * that is the right default — but a researcher's own things were living on a separate
+ * profile page, which meant leaving the page you were already on to see them. This puts
+ * them a click away without changing what the page is.
+ *
+ * Only shown when there is something of your own to see, so it never appears as an
+ * empty second tab, and it sits above the filters rather than among them: it chooses
+ * which set you are looking at, where the filters narrow the set you chose.
+ */
+export function ScopeTabs({ scope, setScope, mineCount, labels }) {
+  if (!mineCount) return null;
+  const tab = (key, label, count) => (
+    <button
+      type="button"
+      className={"scope-tab" + (scope === key ? " on" : "")}
+      aria-pressed={scope === key}
+      onClick={() => setScope(key)}
+    >
+      {label}
+      {count != null && <span className="scope-n">{count}</span>}
+    </button>
+  );
+  return (
+    <div className="scope" role="group" aria-label="Which to show">
+      {tab("all", labels[0])}
+      {tab("mine", labels[1], mineCount)}
+    </div>
+  );
+}
+
+/**
+ * Your own things on a directory page: what is live now, and what has finished.
+ *
+ * Finished work is kept out of the way behind a toggle rather than mixed in, because
+ * the reason to come here is almost always something running — but it has to be
+ * reachable, which is the thing that was missing once these moved off the profile.
+ */
+export function MineSection({ open, past, pastLabel, renderCard, empty, emptyAction }) {
+  const [showPast, setShowPast] = useState(false);
+  return (
+    <div id="results">
+      {open.length ? (
+        <div className="grid">{open.map(renderCard)}</div>
+      ) : (
+        <div className="empty">
+          <div>{empty}</div>
+          {emptyAction}
+        </div>
+      )}
+      {past.length > 0 && (
+        <div className="mine-past">
+          <button type="button" className="sec-toggle past-toggle" aria-expanded={showPast} onClick={() => setShowPast(!showPast)}>
+            <span>
+              <Icon.clock /> {plural(past.length, pastLabel[0], pastLabel[1])}
+            </span>
+            <span className={"chev" + (showPast ? " up" : "")} aria-hidden="true">
+              ▾
+            </span>
+          </button>
+          {showPast && <div className="grid is-past">{past.map(renderCard)}</div>}
+        </div>
+      )}
+    </div>
+  );
+}

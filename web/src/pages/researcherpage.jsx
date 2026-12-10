@@ -621,128 +621,6 @@ function About({ bio }) {
 }
 
 
-/**
- * The studies this researcher has run: the ones still open, then the ones that have
- * closed. A closed study stays readable — the applicants, the money and the timeline
- * are the record of what happened, and they do not stop mattering on the closing date.
- */
-function MyStudies() {
-  const me = AUTH.researcher;
-  const mine = S.studies.filter((s) => s.researcherId === me?.id);
-  const open = mine.filter(isOpen).sort((a, b) => String(a.closesAt || "9999").localeCompare(String(b.closesAt || "9999")));
-  const past = mine.filter((s) => !isOpen(s)).sort((a, b) => String(b.closesAt || "").localeCompare(String(a.closesAt || "")));
-  const [showPast, setShowPast] = useState(false);
-
-  const Row = ({ s, closed }) => (
-    <li className={closed ? "is-closed" : ""}>
-      <span className="own-dot" aria-hidden="true" />
-      <div className="own-main">
-        <a href={`#/studies/${encodeURIComponent(s.id)}`}>{s.title}</a>
-        <div className="own-meta">
-          <span>{s.field}</span>
-          <span>{s.format}</span>
-          {s.closesAt && <span>{`${closed ? "closed" : "closes"} ${fmtDate(s.closesAt)}`}</span>}
-          {typeof s.places === "number" && <span>{plural(s.places, "place", "places")}</span>}
-        </div>
-      </div>
-      <a className="own-go" href={`#/studies/${encodeURIComponent(s.id)}`} aria-label={`${closed ? "View" : "Manage"} ${s.title}`}>
-        {closed ? "View" : "Manage"}
-      </a>
-    </li>
-  );
-
-  return (
-    <section className="pcard own-card">
-      <div className="sec-head">
-        <h2>
-          Your studies {mine.length > 0 && <span className="own-n">{mine.length}</span>}
-        </h2>
-        <a className="own-add" href="#/studies">
-          <Icon.lab /> Post a study
-        </a>
-      </div>
-
-      {open.length > 0 ? (
-        <ul className="own-list study-list">
-          {open.map((s) => (
-            <Row key={s.id} s={s} />
-          ))}
-        </ul>
-      ) : (
-        <p className="own-empty">
-          {mine.length ? "Nothing open at the moment." : "You haven't posted a study yet. Studies are posted and managed on the Studies page."}
-        </p>
-      )}
-
-      {past.length > 0 && (
-        <>
-          <button type="button" className="sec-toggle past-toggle" aria-expanded={showPast} onClick={() => setShowPast(!showPast)}>
-            <span>
-              <Icon.clock /> {plural(past.length, "past study", "past studies")}
-            </span>
-            <span className={"chev" + (showPast ? " up" : "")} aria-hidden="true">
-              ▾
-            </span>
-          </button>
-          {showPast && (
-            <ul className="own-list study-list past">
-              {past.map((s) => (
-                <Row key={s.id} s={s} closed />
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
-/** The groups you lead or belong to, with the actions that go with them. */
-function MyGroups() {
-  const me = AUTH.researcher;
-  const gs = groupsOf(me?.id);
-  return (
-    <section className="pcard own-card">
-      <div className="sec-head">
-        <h2>
-          Your research groups {gs.length > 0 && <span className="own-n">{gs.length}</span>}
-        </h2>
-        <a className="own-add" href="#/groups/new">
-          <Icon.people /> Create a group
-        </a>
-      </div>
-      {gs.length ? (
-        <ul className="own-list">
-          {gs.map((g) => {
-            const myRole = g.members?.find((m) => m.researcherId === me.id)?.role || "Member";
-            const lead = /lead/i.test(myRole);
-            return (
-              <li key={g.id} className={lead ? "" : "is-closed"}>
-                <span className="own-dot" aria-hidden="true" />
-                <div className="own-main">
-                  <a href={groupHref(g)}>{g.name}</a>
-                  <div className="own-meta">
-                    <span>{myRole}</span>
-                    <span>{plural((g.members || []).length, "member", "members")}</span>
-                    {g.institution && <span>{g.institution}</span>}
-                  </div>
-                </div>
-                <a className="own-go" href={groupHref(g)} aria-label={`View ${g.name}`}>
-                  View
-                </a>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="own-empty">
-          You're not in any groups yet. Create one, or ask a group lead to add you with @{me?.handle}.
-        </p>
-      )}
-    </section>
-  );
-}
-
 /* ================= the page ================= */
 
 export function ResearcherPage({ id, own: ownPage = false, onVerify, onScholar }) {
@@ -953,11 +831,17 @@ export function ResearcherPage({ id, own: ownPage = false, onVerify, onScholar }
           </div>
         </section>
 
-        {/* What you run, beside the record rather than under it. */}
+        {/* Your own studies and groups used to sit here. They live on the Studies and
+            Groups pages now, under a "Yours" tab beside the full list — the same place
+            you go to browse everyone else's, rather than a separate page of your own. */}
         {own && (
-          <div className="own-band">
-            <MyStudies />
-            <MyGroups />
+          <div className="own-band own-links">
+            <a className="btn" href="#/studies">
+              <Icon.lab /> Your studies
+            </a>
+            <a className="btn" href="#/groups">
+              <Icon.people /> Your groups
+            </a>
           </div>
         )}
       </div>

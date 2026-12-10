@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { PubFigures } from "../components/charts.jsx";
 import { PhotoField } from "../components/photo.jsx";
 import { Avatar, Icon, LinkedInLink, ScholarLink, Cover, DeadlinePill, VerifiedBadge, UnverifiedBadge, sortByName } from "../components/ui.jsx";
-import { GroupCard, StudyCard, ResearcherCard, Toolbar, groupHref, researcherHref, lookingFor, APP_STAGES } from "../components/cards.jsx";
+import { GroupCard, MineSection, ScopeTabs, StudyCard, ResearcherCard, Toolbar, groupHref, researcherHref, lookingFor, APP_STAGES } from "../components/cards.jsx";
 import { AUTH, S, appCount, byId, canEditGroup, groupStudies, groupsOf, memberResearchers, role, setIntent } from "../lib/store.js";
 import { DAY_MS, fmtDate, FORMATS, gidKey, isOpen, makeHandle, matches, normCountry, OPENING_TYPES, plural, ROLE_SUGGESTIONS, sortName, today, uniq } from "../lib/util.js";
 import { Field, Form, SubmitButton, navigate, replaceRoute, useUI } from "../lib/ui.jsx";
@@ -104,6 +104,14 @@ export function Researchers({ filters, setFilters }) {
 /* ================= group directory ================= */
 export function Groups({ filters, setFilters }) {
   const f = filters;
+  const [scope, setScope] = useState("all");
+  // The groups you lead or belong to. Unlike studies these do not expire, so the
+  // second section is the ones you only belong to rather than ones that have ended.
+  const me = AUTH.researcher;
+  const mine = me ? groupsOf(me.id) : [];
+  const leads = (g) => /lead/i.test((g.members || []).find((m) => m.researcherId === me.id)?.role || "");
+  const mineLed = mine.filter(leads);
+  const mineIn = mine.filter((g) => !leads(g));
   // Signed-out visitors and participants see only public group pages.
   const pool = AUTH.researcher ? S.groups : S.groups.filter((g) => g.visibility === "public");
   const list = pool
@@ -142,6 +150,21 @@ export function Groups({ filters, setFilters }) {
         )}
       </PageHero>
       <div className="wrap">
+      <ScopeTabs scope={scope} setScope={setScope} mineCount={mine.length} labels={["All groups", "Your groups"]} />
+      {scope === "mine" ? (
+        <MineSection
+          open={mineLed}
+          past={mineIn}
+          pastLabel={["group you're a member of", "groups you're a member of"]}
+          renderCard={(g) => <GroupCard key={g.id} group={g} />}
+          empty="You don't lead a group yet."
+          emptyAction={
+            <a className="btn" href="#/groups/new">
+              Create a research group
+            </a>
+          }
+        />
+      ) : (
       <Toolbar
         page="groups"
         filters={filters}
@@ -161,6 +184,7 @@ export function Groups({ filters, setFilters }) {
           <GroupCard key={g.id} group={g} />
         ))}
       </Toolbar>
+      )}
       </div>
     </>
   );

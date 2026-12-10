@@ -372,9 +372,10 @@ export default function App() {
                   <>
                     <span className="menu-account">
                       <Avatar name={AUTH.researcher?.name || AUTH.user.name || "you"} size={30} src={myPhoto} />
-                      {accountTag() && <span className="role-tag">{accountTag()}</span>}
+                      <span className="small soft">{AUTH.researcher?.name || AUTH.user.name}</span>
                     </span>
                     <button className="btn" onClick={() => backend.signOut()}>
+                      <Icon.signout />
                       Sign out
                     </button>
                   </>
@@ -405,11 +406,10 @@ export default function App() {
                     href={AUTH.researcher ? "#/profile" : AUTH.participant ? "#/participant" : "#/auth"}
                     title={`Signed in as ${AUTH.researcher?.name || AUTH.user.name}${accountTag() ? ` (${accountTag().toLowerCase()} account)` : ""}. Open your account.`}
                   >
-                    <Avatar name={AUTH.researcher?.name || AUTH.user.name || "you"} size={30} src={myPhoto} />
-                    {accountTag() && <span className="role-tag">{accountTag()}</span>}
+                    <Avatar name={AUTH.researcher?.name || AUTH.user.name || "you"} size={38} src={myPhoto} square />
                   </a>
-                  <button className="btn desk" onClick={() => backend.signOut()}>
-                    Sign out
+                  <button className="btn icon-btn desk" onClick={() => backend.signOut()} aria-label="Sign out" title="Sign out">
+                    <Icon.signout />
                   </button>
                 </>
               ) : (
