@@ -23,20 +23,29 @@
 
 const { COUNTRY_CODES } = require("./lists");
 
-const API = "https://api.stripe.com/v1";
+const API = "https://api.stripe.com";
 
-async function call(key, path, { form, idempotencyKey, http = fetch, method = "POST" } = {}) {
+// Connect accounts live under the v2 API now, which speaks JSON rather than form
+// encoding and wants the API version named on every request. Pinning it here means
+// Stripe's shape cannot change under this code without someone changing this line.
+const V2_VERSION = "2026-11-18.endive";
+
+async function call(key, path, { form, json, idempotencyKey, http = fetch, method = "POST" } = {}) {
   const headers = { Authorization: `Bearer ${key}` };
   if (form) headers["Content-Type"] = "application/x-www-form-urlencoded";
+  if (json) headers["Content-Type"] = "application/json";
+  if (path.startsWith("/v2/")) headers["Stripe-Version"] = V2_VERSION;
   // Sending money twice because a reply went missing is the worst bug this file
   // could have, so every write carries a key Stripe uses to collapse retries.
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
-  const res = await http(`${API}${path}`, { method, headers, ...(form ? { body: form.toString() } : {}) });
+  const body = json ? JSON.stringify(json) : form ? form.toString() : undefined;
+  const res = await http(`${API}${path}`, { method, headers, ...(body !== undefined ? { body } : {}) });
   const data = await res.json();
   if (!res.ok) {
-    const err = new Error(data?.error?.message || `Stripe returned ${res.status}`);
+    // v1 puts the reason in error.message; v2 can also use a top-level message.
+    const err = new Error(data?.error?.message || data?.message || `Stripe returned ${res.status}`);
     err.status = res.status;
-    err.code = data?.error?.code;
+    err.code = data?.error?.code || data?.code;
     throw err;
   }
   return data;
@@ -73,45 +82,72 @@ async function createRecipient({ key, email, country, userId, http }) {
     e.status = 400;
     throw e;
   }
-  const form = new URLSearchParams({
-    country: iso,
-    email: String(email || ""),
-    "capabilities[transfers][requested]": "true",
-    // Stripe hosts the onboarding and collects what it needs.
-    "controller[requirement_collection]": "stripe",
-    // The participant gets somewhere to see their payouts and change their bank.
-    "controller[stripe_dashboard][type]": "express",
-    // The platform pays Stripe's fees and carries the losses, as agreed.
-    "controller[fees][payer]": "application",
-    "controller[losses][payments]": "application",
-    "business_type": "individual",
-    "metadata[userId]": String(userId || ""),
-  });
-  const a = await call(key, "/accounts", { form, http, idempotencyKey: `acct:${userId}` });
-  return { id: a.id, ready: !!a.payouts_enabled, needs: (a.requirements && a.requirements.currently_due) || [] };
+  // Accounts v2. Stripe refuses v1 account creation for new integrations now, and the
+  // shape is not a renaming of the old one: capabilities are nested under the
+  // configuration that grants them, and who carries fees and losses is stated outright
+  // rather than implied by the account type.
+  //
+  // `recipient` is the only configuration asked for, because that is all this platform
+  // does with these accounts: send money to people who took part. It does not let them
+  // take payments, which would be a different business and a different set of duties.
+  const body = {
+    contact_email: String(email || ""),
+    identity: { country: iso },
+    // The Express dashboard: Stripe hosts the screens where somebody checks their own
+    // payouts, so this site never holds anyone's bank details.
+    dashboard: "express",
+    defaults: {
+      responsibilities: {
+        // The platform's, both of them. Participants are being paid for their time;
+        // they should not be carrying this platform's fees or absorbing its losses.
+        fees_collector: "application",
+        losses_collector: "application",
+      },
+    },
+    configuration: {
+      recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } },
+    },
+    metadata: { userId: String(userId || "") },
+  };
+  const a = await call(key, "/v2/core/accounts", { json: body, http, idempotencyKey: `acct:${userId}` });
+  return { id: a.id };
 }
 
-/** The one-time link that takes a participant into Stripe's onboarding. */
 async function onboardingLink({ key, accountId, refreshUrl, returnUrl, http }) {
-  const form = new URLSearchParams({
+  // Note for later: `configurations` used to belong inside account_onboarding and was
+  // removed — Stripe's own guidance is to take it out before moving to this version,
+  // so examples that still show it will fail.
+  const body = {
     account: accountId,
-    refresh_url: refreshUrl,
-    return_url: returnUrl,
-    type: "account_onboarding",
-  });
-  const link = await call(key, "/account_links", { form, http });
+    use_case: {
+      type: "account_onboarding",
+      account_onboarding: { refresh_url: refreshUrl, return_url: returnUrl },
+    },
+  };
+  const link = await call(key, "/v2/core/account_links", { json: body, http });
   return { url: link.url, expiresAt: link.expires_at };
 }
 
 /** Where an account has got to. Asked after onboarding, and on account.updated. */
 async function accountState({ key, accountId, http }) {
-  const a = await call(key, `/accounts/${encodeURIComponent(accountId)}`, { method: "GET", http });
+  const a = await call(key, `/v2/core/accounts/${encodeURIComponent(accountId)}?include=configuration.recipient,requirements`, {
+    method: "GET",
+    http,
+  });
+  // v2 states readiness as the status of the one capability that matters here, rather
+  // than a payouts_enabled flag on the account.
+  const cap = a?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers;
+  const entries = (a.requirements && a.requirements.entries) || [];
+  const outstanding = entries
+    .filter((e) => !e.awaiting_action_from || e.awaiting_action_from === "account")
+    .map((e) => (e.description || e.field || "").toString())
+    .filter(Boolean);
   return {
     id: a.id,
-    ready: !!a.payouts_enabled,
-    submitted: !!a.details_submitted,
-    needs: (a.requirements && a.requirements.currently_due) || [],
-    disabled: (a.requirements && a.requirements.disabled_reason) || null,
+    ready: cap ? cap.status === "active" : false,
+    submitted: outstanding.length === 0,
+    needs: outstanding,
+    disabled: cap && cap.status === "restricted" ? "restricted" : null,
   };
 }
 
@@ -131,7 +167,7 @@ async function sendReward({ key, accountId, pence, ref, note, http }) {
     "metadata[ref]": String(ref || ""),
   });
   if (note) form.set("description", String(note).slice(0, 200));
-  const t = await call(key, "/transfers", { form, http, idempotencyKey: `xfer:${ref}` });
+  const t = await call(key, "/v1/transfers", { form, http, idempotencyKey: `xfer:${ref}` });
   return { id: t.id, pence: t.amount, at: new Date((t.created || 0) * 1000).toISOString() };
 }
 

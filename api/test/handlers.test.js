@@ -3047,13 +3047,14 @@ test("a payout account is opened with a country code, not a country name", async
   const pay = payouts({
     key: "sk_test_pretend",
     http: async (url, opts) => {
-      sent.push(opts.body || "");
+      sent.push({ url, body: opts.body || "", headers: opts.headers || {} });
       return { ok: true, status: 200, json: async () => ({ id: "acct_1" }) };
     },
   });
   await pay.createRecipient({ email: "p@example.com", country: "United Kingdom", userId: "u-1" });
-  assert.match(sent[0], /country=GB/);
-  assert.ok(!/UNITED\+KINGDOM/i.test(sent[0]), "the full name never reaches Stripe");
+  const made = JSON.parse(sent[0].body);
+  assert.equal(made.identity.country, "GB");
+  assert.ok(!JSON.stringify(made).includes("UNITED KINGDOM"), "the full name never reaches Stripe");
 
   // A country we have no code for is refused here, with something a person can act on.
   await assert.rejects(
@@ -3092,4 +3093,45 @@ test("a researcher's card is never published, only whether they can pay", async 
   const other = await verifiedProfile(repo, "u-nocard", { handle: "h-nocard" });
   void other;
   assert.equal((await H.me({ repo, principal: user("u-nocard") })).json.researcher.canPay, false);
+});
+
+test("payout accounts are opened against the Accounts v2 API", async () => {
+  // Stripe refuses v1 account creation for new integrations. v2 is not a renaming: it
+  // takes JSON rather than form encoding, names the API version on every request, and
+  // nests capabilities under the configuration that grants them. None of that shows up
+  // until a real key is used, so the request itself is pinned here.
+  const { payouts } = require("../src/lib/payouts");
+  const sent = [];
+  const pay = payouts({
+    key: "sk_test_pretend",
+    http: async (url, opts) => {
+      sent.push({ url, body: opts.body || "", headers: opts.headers || {} });
+      return { ok: true, status: 200, json: async () => ({ id: "acct_1", url: "https://connect.stripe.com/x" }) };
+    },
+  });
+
+  await pay.createRecipient({ email: "p@example.com", country: "United Kingdom", userId: "u-9" });
+  const mk = sent[0];
+  assert.match(mk.url, /\/v2\/core\/accounts$/, "v2, not v1");
+  assert.equal(mk.headers["Content-Type"], "application/json");
+  assert.ok(mk.headers["Stripe-Version"], "v2 requires the API version to be named");
+  const body = JSON.parse(mk.body);
+  assert.equal(body.dashboard, "express");
+  assert.equal(body.defaults.responsibilities.fees_collector, "application");
+  assert.equal(body.defaults.responsibilities.losses_collector, "application");
+  assert.equal(body.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
+  assert.equal(body.metadata.userId, "u-9");
+
+  await pay.onboardingLink({ accountId: "acct_1", refreshUrl: "https://x.test/r", returnUrl: "https://x.test/t" });
+  const link = sent[1];
+  assert.match(link.url, /\/v2\/core\/account_links$/);
+  const lb = JSON.parse(link.body);
+  assert.equal(lb.use_case.type, "account_onboarding");
+  assert.equal(lb.use_case.account_onboarding.return_url, "https://x.test/t");
+  assert.ok(!("configurations" in lb.use_case.account_onboarding), "Stripe removed this parameter; sending it fails");
+
+  // Transfers stay on v1 — only account creation moved.
+  await pay.sendReward({ accountId: "acct_1", pence: 2000, ref: "a-1" });
+  assert.match(sent[2].url, /\/v1\/transfers$/);
+  assert.equal(sent[2].headers["Content-Type"], "application/x-www-form-urlencoded");
 });
