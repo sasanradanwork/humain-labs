@@ -3341,14 +3341,14 @@ test("a participant is never asked for a business website", async () => {
   await pay.createRecipient({ email: "p@example.com", name: "Pat Person", country: "United Kingdom", userId: "u-1", siteUrl: "https://humainlabs.org" });
   const body = sent[0];
   // defaults.profile, not identity.business_details — passing url there now fails.
-  assert.equal(body.defaults.profile.url, "https://humainlabs.org");
+  assert.equal(body.defaults.profile.business_url, "https://humainlabs.org");
   assert.match(body.defaults.profile.product_description, /research studies/i);
   assert.equal(body.identity.business_details, undefined, "nothing is claimed about a business");
   assert.equal(body.identity.entity_type, "individual");
 
   // Without a site to name, the description still answers what the account is for.
   await pay.createRecipient({ email: "q@example.com", name: "Sam Other", country: "United Kingdom", userId: "u-2" });
-  assert.equal(sent[1].defaults.profile.url, undefined, "no made-up address");
+  assert.equal(sent[1].defaults.profile.business_url, undefined, "no made-up address");
   assert.ok(sent[1].defaults.profile.product_description);
 });
 
@@ -3364,4 +3364,41 @@ test("the site's address is taken from the page the participant returns to", asy
   };
   await H.payoutSetup({ repo, principal: user("u-site"), body: { returnUrl: "https://humainlabs.org/#/participant?tab=pay" }, pay });
   assert.equal(seen[0].siteUrl, "https://humainlabs.org", "the origin, not the whole page");
+});
+
+test("every field sent to Stripe for a payout account is one Stripe accepts", async () => {
+  const pay = require("../src/lib/payouts");
+  // The guard this exists for: Accounts v2 rejects an unrecognised field outright and
+  // fails the whole request, and this sandbox cannot reach api.stripe.com to find that
+  // out. A wrong name therefore used to surface only on a live deploy — the renamed
+  // `business_profile.url` -> `defaults.profile.business_url` cost one such cycle.
+  let sent = null;
+  await pay.createRecipient({
+    key: "sk_test_x",
+    userId: "u1",
+    email: "a@b.com",
+    name: "Sasan Radan",
+    country: "United Kingdom",
+    siteUrl: "https://humainlabs.org",
+    attempt: 1,
+    http: async (_url, init) => {
+      sent = JSON.parse(init.body);
+      return { ok: true, status: 200, json: async () => ({ id: "acct_1" }) };
+    },
+  });
+
+  const paths = pay.fieldPaths(sent);
+  assert.deepEqual(pay.unknownFields(paths), [], "sending a field Stripe does not accept");
+  // And the rename itself, named outright so the intent survives a refactor.
+  assert.equal(sent.defaults.profile.business_url, "https://humainlabs.org");
+  assert.ok(!("url" in sent.defaults.profile), "`url` is the v1 name and v2 rejects it");
+});
+
+test("the field guard notices a name Stripe has not been checked against", () => {
+  const pay = require("../src/lib/payouts");
+  // Proving the guard bites, rather than trusting that it would.
+  assert.deepEqual(pay.unknownFields(pay.fieldPaths({ defaults: { profile: { url: "x" } } })), [
+    "defaults.profile.url",
+  ]);
+  assert.deepEqual(pay.unknownFields(pay.fieldPaths({ metadata: { userId: "u1", anything: "ok" } })), []);
 });

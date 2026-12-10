@@ -30,6 +30,53 @@ const API = "https://api.stripe.com";
 // Stripe's shape cannot change under this code without someone changing this line.
 const V2_VERSION = "2026-11-18.endive";
 
+// Every field path this file is allowed to send to POST /v2/core/accounts, taken from
+// Stripe's parameter list for that version.
+//
+// Accounts v2 rejects a field it does not recognise instead of ignoring it, so a single
+// stale or mistyped name fails the whole call — and that failure only appears once the
+// code is live, because this sandbox cannot reach api.stripe.com to find out sooner.
+// Checking the body against this list in the tests moves the discovery back to here.
+// Adding a path means reading the docs for it; it is deliberately tedious.
+const V2_ACCOUNT_FIELDS = [
+  "contact_email",
+  "display_name",
+  "dashboard",
+  "metadata.*",
+  "identity.country",
+  "identity.entity_type",
+  "identity.individual.given_name",
+  "identity.individual.surname",
+  "identity.individual.email",
+  "defaults.profile.business_url",
+  "defaults.profile.doing_business_as",
+  "defaults.profile.product_description",
+  "defaults.responsibilities.fees_collector",
+  "defaults.responsibilities.losses_collector",
+  "configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested",
+  "include",
+];
+
+// The field paths in a request body, as dotted strings. Arrays stop the walk: their
+// contents are values, not named fields.
+function fieldPaths(value, prefix = "") {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return prefix ? [prefix] : [];
+  const out = [];
+  for (const key of Object.keys(value)) {
+    out.push(...fieldPaths(value[key], prefix ? `${prefix}.${key}` : key));
+  }
+  return out;
+}
+
+// Which of `paths` this file is not allowed to send. `metadata.*` covers any key under
+// metadata, since those are ours to name.
+function unknownFields(paths) {
+  return paths.filter((path) => {
+    if (V2_ACCOUNT_FIELDS.includes(path)) return false;
+    return !V2_ACCOUNT_FIELDS.some((ok) => ok.endsWith(".*") && path.startsWith(ok.slice(0, -1)));
+  });
+}
+
 async function call(key, path, { form, json, idempotencyKey, http = fetch, method = "POST" } = {}) {
   const headers = { Authorization: `Bearer ${key}` };
   if (form) headers["Content-Type"] = "application/x-www-form-urlencoded";
@@ -134,7 +181,11 @@ async function createRecipient({ key, email, name, country, userId, siteUrl, att
       // of what the account does, so saying so removes the question rather than
       // passing it to someone who has no website to give.
       profile: {
-        ...(siteUrl ? { url: siteUrl } : {}),
+        // `business_url`, not `url`. The v1 field was `business_profile.url`; moving to
+        // Accounts v2 renamed it, and v2 rejects unknown fields outright rather than
+        // ignoring them, so the old name fails the whole request. V2_ACCOUNT_FIELDS
+        // below is the checked list that keeps this honest.
+        ...(siteUrl ? { business_url: siteUrl } : {}),
         product_description: "Receives payment for taking part in research studies on HumAIn Labs.",
       },
       responsibilities: {
@@ -272,4 +323,4 @@ function payouts({ key, http } = {}) {
   };
 }
 
-module.exports = { payouts, stubStripe, countryCode, createRecipient, onboardingLink, accountState, sendReward };
+module.exports = { payouts, stubStripe, countryCode, createRecipient, onboardingLink, accountState, sendReward, V2_ACCOUNT_FIELDS, fieldPaths, unknownFields };
