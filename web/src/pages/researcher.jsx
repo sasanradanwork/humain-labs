@@ -1570,7 +1570,10 @@ function PaymentCard() {
         if (!alive) return;
         stripe.current = sdk;
         elements.current = sdk.elements({ clientSecret: form.clientSecret, appearance: stripeLook() });
-        elements.current.create("payment", { layout: "tab" }).mount(mount.current);
+        // "auto" rather than a fixed layout: which methods appear is a Dashboard
+        // setting now, so the number of them can change without touching this code,
+        // and Stripe picks tabs or an accordion to suit however many there are.
+        elements.current.create("payment", { layout: "auto" }).mount(mount.current);
       } catch (e) {
         if (alive) {
           toast(e.message);
