@@ -218,6 +218,13 @@ function docBackend(store, kind) {
       await store.put("participants", { ...me, stripeAccountId: me.stripeAccountId || uid(), payoutsReady: true });
       return { url: "", preview: true };
     },
+    async resetPayouts() {
+      const me = myParticipant();
+      if (!me) throw new UserError("Sign in to change your payout details.");
+      await store.put("participants", { ...me, stripeAccountId: "", payoutsReady: false });
+      await self.after();
+      return { reset: true };
+    },
     async sweepPayouts() {
       const me = myParticipant();
       if (!me || !me.payoutsReady) throw new UserError("Set up payouts first.");
@@ -1195,6 +1202,11 @@ function azureBackend() {
     },
     async setupPayouts(returnUrl) {
       return api("POST", "payouts/setup", { returnUrl });
+    },
+    async resetPayouts() {
+      const r = await api("DELETE", "payouts/account");
+      await self.after();
+      return r;
     },
     async sweepPayouts() {
       return api("POST", "payouts/sweep");

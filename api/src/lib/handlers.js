@@ -2346,6 +2346,32 @@ async function owedTo(repo, userId) {
 }
 
 /** Where a participant's payout account has got to, and what they are owed. */
+/**
+ * Start payout setup over.
+ *
+ * Someone can end up with an account that cannot be finished — opened under settings
+ * since changed, abandoned halfway, or made in the wrong name — and with no way out
+ * of it the Withdraw button fails forever and the only remedy is asking us. This
+ * forgets the account so the next setup opens a fresh one.
+ *
+ * It touches nothing but the link to Stripe. What they have earned lives in the
+ * ledger, which this does not go near, so the balance survives the reset and is still
+ * there to withdraw once the new account works.
+ */
+async function payoutReset({ repo, principal }) {
+  const me = await mustBeParticipant(repo, principal);
+  if (!me.stripeAccountId) throw new HttpError(409, "There's no payout setup to start over.");
+  // The attempt number rises so the next account gets an idempotency key Stripe has
+  // not seen; without it Stripe would hand back the very account being abandoned.
+  await repo.upsert("participants", {
+    ...me,
+    stripeAccountId: "",
+    payoutsReady: false,
+    payoutAttempt: (Number(me.payoutAttempt) || 0) + 1,
+  });
+  return ok({ reset: true, owed: pounds(await owedTo(repo, principal.userId)) });
+}
+
 async function payoutState({ repo, principal, pay }) {
   const me = await mustBeParticipant(repo, principal);
   // The ledger is kept by study, so what one person is owed is gathered from their
@@ -2603,7 +2629,7 @@ async function contactSend({ body, mailer, now = Date.now() }) {
 module.exports = {
   contactSend, studyForecast, studyMoneyView, dismissNotification, notificationsFor,
   billingState, billingSetup, billingConfirm, billingForget, exportMyData,
-  payoutState, payoutSetup, payoutSweep, payEarned,
+  payoutState, payoutSetup, payoutSweep, payoutReset, payEarned,
   idStart, identityEvent,
   publicData, network, me, verifyStart, verifyConfirm, fetchScholar, rorSearch, putProfile, createGroup, updateGroup, deleteGroup,
   createStudy, updateStudy, deleteStudy, studyApplicants, apply, myApplications, canEditGroup,

@@ -3283,3 +3283,42 @@ test("a withdrawal that moves no money says so, instead of claiming £0.00 is on
   // The balance is untouched, so they can try again once it is sorted.
   assert.equal((await run(H.payoutState, { repo, principal: user("p-w1"), pay })).json.owed, 20);
 });
+
+test("payout setup can be started over, and the money survives it", async () => {
+  // An account that cannot be finished — opened under old settings, abandoned halfway,
+  // made in the wrong name — otherwise leaves the Withdraw button failing forever.
+  const { stubStripe } = require("../src/lib/payouts");
+  const pay = stubStripe();
+  const repo = fresh();
+  await verifiedProfile(repo, "u-rs");
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u-rs"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 2, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p-rs");
+  const a = (await run(H.apply, { repo, principal: user("p-rs"), body: applyBody(study.id) })).json;
+  await run(H.payoutSetup, { repo, principal: user("p-rs"), body: { returnUrl: "https://humainlabs.org/#/payouts" }, pay });
+  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u-rs"), params: { id: a.id }, pay });
+
+  const before = (await repo.all("participants")).find((x) => x.userId === "p-rs");
+  assert.ok(before.stripeAccountId);
+  assert.equal((await run(H.payoutState, { repo, principal: user("p-rs"), pay })).json.owed, 20);
+
+  const gone = await run(H.payoutReset, { repo, principal: user("p-rs") });
+  assert.equal(gone.status, 200);
+  assert.equal(gone.json.owed, 20, "the balance is reported back, so nobody thinks it went with the account");
+
+  const after = (await repo.all("participants")).find((x) => x.userId === "p-rs");
+  assert.equal(after.stripeAccountId, "", "the link to Stripe is forgotten");
+  assert.equal(after.payoutAttempt, 1, "so the next account gets a key Stripe has not seen");
+  assert.equal((await run(H.payoutState, { repo, principal: user("p-rs"), pay })).json.owed, 20, "and the money is still theirs");
+
+  // Setting up again opens a different account, and the balance is still withdrawable.
+  await run(H.payoutSetup, { repo, principal: user("p-rs"), body: { returnUrl: "https://humainlabs.org/#/payouts" }, pay });
+  const fresh2 = (await repo.all("participants")).find((x) => x.userId === "p-rs");
+  assert.notEqual(fresh2.stripeAccountId, before.stripeAccountId, "a new account, not the old one");
+  assert.equal((await run(H.payoutSweep, { repo, principal: user("p-rs"), pay })).json.paid, 20);
+
+  // With nothing set up, there is nothing to reset.
+  assert.equal((await run(H.payoutReset, { repo, principal: user("p-nothing") })).status, 403);
+});

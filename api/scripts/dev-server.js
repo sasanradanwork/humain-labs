@@ -90,6 +90,7 @@ const routes = [
   ["GET", /^payouts$/, H.payoutState],
   ["POST", /^payouts\/setup$/, H.payoutSetup],
   ["POST", /^payouts\/sweep$/, H.payoutSweep],
+  ["DELETE", /^payouts\/account$/, H.payoutReset],
   ["POST", /^notifications\/([^/]+)\/seen$/, H.dismissNotification, ["id"]],
   ["GET", /^account\/export$/, H.exportMyData],
   ["GET", /^billing$/, H.billingState],

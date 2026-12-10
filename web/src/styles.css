@@ -2782,5 +2782,10 @@ header .who-name{border-radius:12px}
 @media (hover:none){.bell-x{opacity:1}}
 @media (prefers-reduced-motion:reduce){.bell-x{transition:none}}
 .pay-fields{margin:14px 0 4px;min-height:80px}
+/* A quiet way out of a payout account that cannot be finished: present when it is
+   needed, never competing with the button people actually came for. */
+.btn-link{background:none;border:0;padding:4px 2px;color:var(--ink-soft);text-decoration:underline;cursor:pointer;font:inherit}
+.btn-link:hover{color:var(--ink)}
+.btn-link:disabled{cursor:default;opacity:.5}
 .acct-have{font-size:1.02rem}
 .acct-brand{text-transform:capitalize}

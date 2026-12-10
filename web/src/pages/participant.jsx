@@ -352,6 +352,11 @@ function Payouts() {
         // of them as an empty balance while the page showed money waiting. The server
         // now refuses with the actual reason, and the catch below shows it.
         toast(`Withdrew ${gbp(out.paid)} — on its way to your account.`);
+      } else if (what === "reset") {
+        // Only the link to Stripe is forgotten. Anything earned lives in the ledger
+        // and is still there to withdraw once the new account works.
+        await backend.resetPayouts();
+        toast("Payout setup cleared. Anything you've earned is still yours — set up again to withdraw it.");
       } else {
         const out = await backend.setupPayouts(location.href);
         // Stripe hosts the form. In the preview there is nowhere to go, so it just
@@ -400,6 +405,11 @@ function Payouts() {
             </button>
           )}
           {state.ready && state.owed <= 0 && <span className="small soft">Nothing waiting.</span>}
+          {state.hasAccount && (
+            <button type="button" className="btn-link small" disabled={busy} onClick={() => go("reset")}>
+              Start payout setup again
+            </button>
+          )}
         </div>
       </div>
     </div>
