@@ -62,8 +62,15 @@ async function createPayer({ key, email, name, userId, http }) {
 async function startCard({ key, customerId, http }) {
   const form = new URLSearchParams({
     customer: customerId,
-    "payment_method_types[]": "card",
     usage: "off_session", // it will be charged later, with nobody watching
+    // Which payment methods are offered is a Dashboard setting now; naming them here
+    // is refused outright. allow_redirects=never does two jobs: it drops the
+    // return_url that confirming would otherwise demand — this form confirms in
+    // place, with no page to come back to — and it filters out methods that send the
+    // person off to a bank to approve each payment, which is the wrong shape entirely
+    // for something charged later with nobody watching.
+    "automatic_payment_methods[enabled]": "true",
+    "automatic_payment_methods[allow_redirects]": "never",
   });
   const si = await call(key, "/setup_intents", { form, http });
   return { clientSecret: si.client_secret, id: si.id };
@@ -72,18 +79,21 @@ async function startCard({ key, customerId, http }) {
 /** Which card is on file, if any. Last four digits and expiry only. */
 async function cardState({ key, customerId, http }) {
   if (!customerId) return { saved: false };
-  const list = await call(key, `/payment_methods?customer=${encodeURIComponent(customerId)}&type=card&limit=1`, {
+  // No type filter: the Dashboard decides what can be saved, so asking only for cards
+  // would report "no card" to somebody who had just successfully saved something else.
+  const list = await call(key, `/payment_methods?customer=${encodeURIComponent(customerId)}&limit=1`, {
     method: "GET",
     http,
   });
   const pm = (list.data || [])[0];
   if (!pm) return { saved: false };
+  const detail = pm[pm.type] || {};
   return {
     saved: true,
     paymentMethodId: pm.id,
-    brand: pm.card?.brand || "card",
-    last4: pm.card?.last4 || "",
-    expires: pm.card ? `${String(pm.card.exp_month).padStart(2, "0")}/${String(pm.card.exp_year).slice(-2)}` : "",
+    brand: detail.brand || pm.type || "card",
+    last4: detail.last4 || "",
+    expires: detail.exp_month ? `${String(detail.exp_month).padStart(2, "0")}/${String(detail.exp_year).slice(-2)}` : "",
   };
 }
 

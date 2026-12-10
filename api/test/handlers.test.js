@@ -3002,3 +3002,33 @@ test("when Stripe refuses, the person is told what it said", async () => {
     else process.env.STRIPE_PUBLISHABLE_KEY = hadKey;
   }
 });
+
+test("the card form is set up the way Stripe now requires", async () => {
+  // Stripe removed payment_method_types: naming methods in the request is refused, and
+  // which ones are offered is a Dashboard setting. Confirming also demands a return_url
+  // unless redirects are turned off — and this form confirms in place, with no page to
+  // return to. Both of those are easy to regress and invisible until a real key is used,
+  // so the request itself is pinned here.
+  const { billing } = require("../src/lib/billing");
+  const sent = [];
+  const bill = billing({
+    key: "sk_test_pretend",
+    http: async (url, opts) => {
+      sent.push({ url, body: opts.body || "" });
+      return { ok: true, status: 200, json: async () => ({ id: "seti_1", client_secret: "seti_1_secret" }) };
+    },
+  });
+  await bill.startCard({ customerId: "cus_1" });
+  const body = sent[0].body;
+  assert.ok(!body.includes("payment_method_types"), "the parameter Stripe removed is not sent");
+  assert.match(body, /automatic_payment_methods%5Benabled%5D=true/);
+  assert.match(body, /automatic_payment_methods%5Ballow_redirects%5D=never/);
+  assert.match(body, /usage=off_session/, "the card is charged later, not now");
+
+  // And a customer is made without empty fields, which Stripe rejects.
+  sent.length = 0;
+  await bill.createPayer({ userId: "u-1", email: "", name: "" });
+  assert.ok(!sent[0].body.includes("email="), "no empty email");
+  assert.ok(!sent[0].body.includes("name="), "no empty name");
+  assert.match(sent[0].body, /metadata%5BuserId%5D=u-1/);
+});
