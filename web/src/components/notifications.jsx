@@ -38,9 +38,6 @@ const Mark = ({ kind }) => {
   );
 };
 
-// A row waiting on a decision is cleared by making the decision, not by dismissing it.
-const CLEARABLE = new Set(["withdrew", "stage", "ineligible"]);
-
 // What each piece of news says, in the words the rest of the site uses.
 function wording(n) {
   const title = n.study?.title || "a study";
@@ -123,7 +120,7 @@ export function Notifications() {
   const clear = async (n, then) => {
     setBusy(n.id);
     try {
-      if (CLEARABLE.has(n.kind)) await backend.dismissNotification(n.id);
+      await backend.dismissNotification(n.id);
       if (then) open_(n);
     } catch (e) {
       toast(e.message);
@@ -154,6 +151,20 @@ export function Notifications() {
             <ul className="bell-list">
               {list.map((n) => (n.kind !== "supervision" ? (
                 <li key={n.id} className="bell-news">
+                  {/* The X only puts the notification away. For an application still
+                      waiting on a decision it settles nothing: those people stay on the
+                      study, and the next one to apply brings the bell back. */}
+                  <button
+                    className="bell-x"
+                    disabled={busy === n.id}
+                    onClick={() => clear(n, false)}
+                    aria-label={n.kind === "applied" ? "Dismiss this notice. The applications stay on your study." : "Dismiss this notification"}
+                    title="Dismiss"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
+                      <path d="M6 6l12 12M18 6 6 18" />
+                    </svg>
+                  </button>
                   <Mark kind={n.kind} />
                   <div className="bell-body">
                     <p>{wording(n)[0]}</p>
@@ -162,11 +173,7 @@ export function Notifications() {
                       <button className="btn btn-solid small" disabled={busy === n.id} onClick={() => clear(n, true)}>
                         {wording(n)[1]}
                       </button>
-                      {CLEARABLE.has(n.kind) && (
-                        <button className="btn small" disabled={busy === n.id} onClick={() => clear(n, false)}>
-                          {busy === n.id ? "Clearing…" : "Clear"}
-                        </button>
-                      )}
+
                     </div>
                   </div>
                 </li>

@@ -2775,11 +2775,24 @@ test("the bell says the same thing on the server and in the preview", async () =
   assert.equal(applied.who, "Crowd 10");    // the newest of them
   assert.equal(piled.filter((n) => n.kind === "applied").length, 1);
 
-  // Waiting on a decision is not dismissible: acting on it is what clears it.
-  await assert.rejects(
-    () => H.dismissNotification({ repo, principal: { userId: "u-bell" }, params: { id: "applied:s-bell" } }),
-    (e) => e.status === 403
-  );
+  // Dismissing a row of people still waiting puts the notice away without deciding
+  // anything — and the next person to apply brings it straight back.
+  const seenOff = await H.dismissNotification({ repo, principal: { userId: "u-bell" }, params: { id: "applied:s-bell" } });
+  assert.equal(seenOff.json.dismissed, 12);
+  const quiet = await H.notificationsFor(repo, { userId: "u-bell" }, { researcher: await repo.get("researchers", me.id) });
+  assert.equal(quiet.filter((n) => n.kind === "applied").length, 0, "the bell goes quiet");
+  assert.equal((await repo.where("applications", "studyId", "s-bell")).filter((a) => (a.stage || 0) === 0 && a.status !== "withdrawn").length, 12, "but nobody was turned away");
+
+  await repo.upsert("applications", { id: "a-late", studyId: "s-bell", userId: "u-late", stage: 0, appliedAt: "2026-11-30" });
+  await repo.upsert("participants", { id: pid("u-late"), userId: "u-late", name: "Late Arrival", country: "United Kingdom" });
+  const again = await H.notificationsFor(repo, { userId: "u-bell" }, { researcher: await repo.get("researchers", me.id) });
+  const back = again.find((n) => n.kind === "applied");
+  assert.ok(back, "a new applicant speaks up again");
+  assert.equal(back.count, 1, "counting only the ones not yet seen");
+  assert.equal(back.who, "Late Arrival");
+  // Put it back as the rest of the test expects.
+  await repo.remove("applications", "a-late", "s-bell");
+  for (const a of await repo.where("applications", "studyId", "s-bell")) await repo.upsert("applications", { ...a, seenApplied: false });
 
   // Clearing a withdrawal notice clears every withdrawal behind it.
   await repo.upsert("applications", { id: "a-b2", studyId: "s-bell", userId: "u-b", status: "withdrawn", stage: 1, withdrawnAt: "2026-11-06" });

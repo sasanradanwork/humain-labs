@@ -306,7 +306,7 @@ function ParticipantExport() {
     }
   };
   return (
-    <div className="pcard">
+    <div className="acct-panel">
       <h2>Your data</h2>
       <p className="small soft">A copy of everything we hold about you — your details and the studies you've applied to — as a JSON file.</p>
       <button type="button" className="btn" disabled={busy} onClick={download}>

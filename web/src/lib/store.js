@@ -88,7 +88,7 @@ function newsForMe() {
         const stage = Number.isInteger(a.stage) ? a.stage : 0;
         if (a.status === "withdrawn") {
           if (a.withdrawReason !== "eligibility" && !a.seenEnd) gone.push({ userId: a.userId, at: a.withdrawnAt || "" });
-        } else if (stage === 0) waiting.push({ userId: a.userId, at: a.appliedAt || "" });
+        } else if (stage === 0 && !a.seenApplied) waiting.push({ userId: a.userId, at: a.appliedAt || "" });
       }
       const study = { id: st.id, title: st.title };
       const newest = (list) => list.slice().sort((x, y) => String(y.at).localeCompare(String(x.at)))[0];

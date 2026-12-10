@@ -2760,11 +2760,24 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .boundary p{color:var(--ink-soft);line-height:1.6;margin:0 0 18px}
 .boundary-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:22px}
 
-/* The card panel and the data-export panel: quiet boxes on the profile pages, the
-   same weight as the verification block they sit beside. */
-.pcard{margin:22px 0 0;padding:18px 20px;border-radius:14px;background:var(--paper-2)}
-.pcard h2{margin:0 0 8px;font-size:1rem}
-.pcard p{margin:0 0 12px;line-height:1.55}
-.pcard .actions{margin-top:12px;display:flex;gap:10px;flex-wrap:wrap}
-.pcard-have{font-size:1.02rem}
-.pcard-brand{text-transform:capitalize}
+/* The payment-card and data-export panels in the profile editor.
+   Named acct- rather than pcard: .pcard is the profile page's own card, defined far
+   above, and a second rule by that name at the end of this file quietly won against it
+   on every card of that page. A class added late needs a name nothing else answers to. */
+.acct-panel{margin:22px 0 0;padding:18px 20px;border-radius:14px;background:var(--paper-2)}
+.acct-panel h2{margin:0 0 8px;font-size:1rem}
+.acct-panel p{margin:0 0 12px;line-height:1.55}
+.acct-panel .actions{margin-top:12px;display:flex;gap:10px;flex-wrap:wrap}
+/* The dismiss X on a notification. Tucked to the top-right of its row and quiet until
+   the row is hovered or it is focused, so it never competes with the row's own action;
+   the hit area stays finger-sized whatever it looks like. */
+.bell-news{position:relative}
+.bell-news .bell-body{padding-right:22px}
+.bell-x{position:absolute;top:-2px;right:-4px;width:30px;height:30px;display:grid;place-items:center;border:0;border-radius:9px;background:transparent;color:var(--ink-soft);opacity:0;transition:opacity .12s,background .12s,color .12s;cursor:pointer}
+.bell-news:hover .bell-x,.bell-x:focus-visible{opacity:1}
+.bell-x:hover{background:var(--paper-2);color:var(--ink)}
+.bell-x:disabled{cursor:default;opacity:.5}
+@media (hover:none){.bell-x{opacity:1}}
+@media (prefers-reduced-motion:reduce){.bell-x{transition:none}}
+.acct-have{font-size:1.02rem}
+.acct-brand{text-transform:capitalize}

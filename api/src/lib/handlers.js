@@ -709,7 +709,7 @@ async function notificationsFor(repo, principal, { researcher, participant } = {
         const stage = Number.isInteger(a.stage) ? a.stage : 0;
         if (a.status === "withdrawn") {
           if (a.withdrawReason !== "eligibility" && !a.seenEnd) gone.push({ userId: a.userId, at: a.withdrawnAt || "" });
-        } else if (stage === 0) waiting.push({ userId: a.userId, at: a.appliedAt || "" });
+        } else if (stage === 0 && !a.seenApplied) waiting.push({ userId: a.userId, at: a.appliedAt || "" });
       }
       const study = { id: st.id, title: st.title };
       // The newest name stands for the group, so one applicant still reads as a person.
@@ -755,23 +755,29 @@ async function dismissNotification({ repo, principal, params }) {
   // rest. The study always travels with it, because applications are partitioned on it
   // and a point read without it finds nothing.
   const [kind, studyId, appId] = String(params.id || "").split(":");
-  // Said plainly rather than as a 404: the notification is real, it just isn't the sort
-  // that goes away by being read.
-  if (kind === "applied")
-    throw new HttpError(403, "An application waiting on you clears when you accept or turn it down.");
-  if (!["withdrew", "stage", "ineligible"].includes(kind)) throw new HttpError(404, "There's nothing by that name to dismiss.");
+  if (!["applied", "withdrew", "stage", "ineligible"].includes(kind)) throw new HttpError(404, "There's nothing by that name to dismiss.");
 
-  // A withdrawal notice stands for a whole study, so clearing it clears everything it
-  // stood for. Applications waiting on a decision are not dismissible at all: they go
-  // when they are acted on, which is the only thing that makes them stop mattering.
-  if (kind === "withdrew") {
+  // Both of the researcher's rows stand for a whole study, so clearing one clears
+  // everything behind it.
+  //
+  // Clearing an "applied" row decides nothing: those people are still waiting and
+  // still listed on the study. It only says the researcher has seen this many.
+  // Marking the applications rather than the study is what makes that safe — the
+  // next person to apply carries no mark, so the bell speaks up again with the new
+  // count instead of staying quiet because it was dismissed once.
+  if (kind === "applied" || kind === "withdrew") {
     const study = studyId && (await repo.get("studies", studyId));
     if (!study) throw new HttpError(404, "There's nothing by that name to dismiss.");
     const me = await myResearcher(repo, principal);
     if (!me || study.researcherId !== me.id) throw new HttpError(403, "That notification isn't yours.");
-    const pile = (await repo.where("applications", "studyId", study.id))
-      .filter((a) => a.status === "withdrawn" && a.withdrawReason !== "eligibility" && !a.seenEnd);
-    for (const a of pile) await repo.upsert("applications", { ...a, seenEnd: true });
+    const all = await repo.where("applications", "studyId", study.id);
+    const pile = all.filter((a) =>
+      kind === "withdrew"
+        ? a.status === "withdrawn" && a.withdrawReason !== "eligibility" && !a.seenEnd
+        : a.status !== "withdrawn" && (Number.isInteger(a.stage) ? a.stage : 0) === 0 && !a.seenApplied
+    );
+    for (const a of pile)
+      await repo.upsert("applications", kind === "withdrew" ? { ...a, seenEnd: true } : { ...a, seenApplied: true });
     return ok({ id: params.id, dismissed: pile.length });
   }
 

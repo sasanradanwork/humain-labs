@@ -1534,7 +1534,7 @@ function PaymentCard() {
   };
 
   return (
-    <div className="pcard">
+    <div className="acct-panel">
       <h2>Payment card</h2>
       {!state.billing ? (
         <p className="small soft">
@@ -1542,8 +1542,8 @@ function PaymentCard() {
         </p>
       ) : state.saved ? (
         <>
-          <p className="pcard-have">
-            <span className="pcard-brand">{state.brand}</span> ending <strong>{state.last4}</strong>
+          <p className="acct-have">
+            <span className="acct-brand">{state.brand}</span> ending <strong>{state.last4}</strong>
             {state.expires ? <span className="soft"> · expires {state.expires}</span> : null}
           </p>
           <p className="small soft">
@@ -1602,7 +1602,7 @@ function DataExport() {
   };
 
   return (
-    <div className="pcard">
+    <div className="acct-panel">
       <h2>Your data</h2>
       <p className="small soft">
         A copy of everything we hold about you — your profile, your studies and the applications to them — as a
