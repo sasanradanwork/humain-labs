@@ -2839,3 +2839,114 @@ test("the books do not double-charge when the same instruction arrives twice", a
   assert.equal((await repo.where("ledger", "studyId", sid)).filter((e) => e.kind === "held").length, 1, "one held line, not two");
   void me;
 });
+
+test("a place is charged for as it is taken, and a decline takes no place", async () => {
+  const { stubBilling } = require("../src/lib/billing");
+  const { studyMoney } = require("../src/lib/money");
+  const repo = fresh();
+  const bill = stubBilling();
+  const me = await verifiedProfile(repo, "u-bill", { handle: "h-bill" });
+  const study = await H.createStudy({
+    repo, principal: user("u-bill"),
+    body: { title: "Paid as we go", field: "Psychology", country: "United Kingdom", description: "A short task.", criteria: "Adults.", participantsWanted: 2, rewardEach: 20, closesAt: "2027-06-01", eligibilityStart: "2027-01-05", eligibilityEnd: "2027-01-10", experimentStart: "2027-01-12", experimentEnd: "2027-02-01", validationEnd: "2027-02-10", endDate: "2027-02-15" },
+  });
+  const sid = study.json.id;
+  const apply = async (id) => repo.upsert("applications", { id, studyId: sid, userId: "u-" + id, stage: 1, consent: true });
+  await apply("a1"); await apply("a2");
+
+  // No card yet: a place cannot be taken, and nothing is written down.
+  await assert.rejects(
+    () => H.advanceApplication({ repo, principal: user("u-bill"), params: { id: "a1" }, bill }),
+    (e) => e.status === 402
+  );
+  assert.equal((await repo.where("ledger", "studyId", sid)).length, 0, "a refused charge writes no ledger line");
+  assert.equal((await repo.get("applications", "a1", sid)).stage, 1, "and the participant has not started");
+
+  // Save a card, and the same advance goes through.
+  await H.billingSetup({ repo, principal: user("u-bill"), bill });
+  const card = await H.billingState({ repo, principal: user("u-bill"), bill });
+  assert.equal(card.json.saved, true);
+  assert.equal(card.json.last4, "4242");
+
+  await H.advanceApplication({ repo, principal: user("u-bill"), params: { id: "a1" }, bill });
+  const book = await repo.where("ledger", "studyId", sid);
+  const held = book.find((e) => e.kind === "held");
+  assert.ok(held, "the place is recorded");
+  assert.ok(held.paymentId, "and carries the payment it was charged against");
+  // £20 reward plus the 20% fee, charged as one payment of £24.
+  assert.equal(studyMoney(book, await repo.get("studies", sid)).spent, 24);
+
+  // A card that declines: the place is not taken and the participant has not started.
+  const owner = await repo.get("researchers", me.id);
+  await repo.upsert("researchers", { ...owner, cardPaymentMethodId: "pm_stub_0341" });
+  await assert.rejects(
+    () => H.advanceApplication({ repo, principal: user("u-bill"), params: { id: "a2" }, bill }),
+    (e) => e.status === 402 && /declined/i.test(e.message)
+  );
+  assert.equal((await repo.get("applications", "a2", sid)).stage, 1, "nobody starts a study that cannot pay them");
+  assert.equal((await repo.where("ledger", "studyId", sid)).filter((e) => e.kind === "held").length, 1, "and no second place is recorded");
+});
+
+test("with no billing configured the site runs as it did before", async () => {
+  // Every deployment without a Stripe key, and every test that is not about money.
+  const repo = fresh();
+  await verifiedProfile(repo, "u-nobill", { handle: "h-nobill" });
+  const study = await H.createStudy({
+    repo, principal: user("u-nobill"),
+    body: { title: "No card needed", field: "Psychology", country: "United Kingdom", description: "A short task.", criteria: "Adults.", participantsWanted: 1, rewardEach: 20, closesAt: "2027-06-01", eligibilityStart: "2027-01-05", eligibilityEnd: "2027-01-10", experimentStart: "2027-01-12", experimentEnd: "2027-02-01", validationEnd: "2027-02-10", endDate: "2027-02-15" },
+  });
+  await repo.upsert("applications", { id: "a-nb", studyId: study.json.id, userId: "u-x", stage: 1, consent: true });
+  const moved = await H.advanceApplication({ repo, principal: user("u-nobill"), params: { id: "a-nb" }, bill: null });
+  assert.equal(moved.json.stage, 2);
+  assert.equal((await H.billingState({ repo, principal: user("u-nobill"), bill: null })).json.billing, false);
+});
+
+test("anyone can take away everything held about them, and nothing about anyone else", async () => {
+  const repo = fresh();
+  await verifiedProfile(repo, "u-exp", { handle: "h-exp" });
+  const study = await H.createStudy({
+    repo, principal: user("u-exp"),
+    body: { title: "Exportable", field: "Psychology", country: "United Kingdom", description: "A short task.", criteria: "Adults.", participantsWanted: 2, rewardEach: 20, closesAt: "2027-06-01", eligibilityStart: "2027-01-05", eligibilityEnd: "2027-01-10", experimentStart: "2027-01-12", experimentEnd: "2027-02-01", validationEnd: "2027-02-10", endDate: "2027-02-15" },
+  });
+  const sid = study.json.id;
+  await repo.upsert("applications", { id: "x-mine", studyId: sid, userId: "u-them", stage: 1 });
+  await repo.upsert("applications", { id: "x-other", studyId: "s-elsewhere", userId: "u-stranger", stage: 1 });
+  await H.putParticipant({ repo, principal: user("u-them"), body: { name: "Them Person", email: "them@example.com", age: 30, country: "United Kingdom" } });
+
+  // A participant gets their own record and their own application, and no other.
+  const theirs = (await H.exportMyData({ repo, principal: user("u-them") })).json;
+  assert.equal(theirs.participantProfile.name, "Them Person");
+  assert.deepEqual(theirs.applications.map((a) => a.id), ["x-mine"]);
+  assert.equal(theirs.researcherProfile, null);
+  const asText = JSON.stringify(theirs);
+  assert.ok(!asText.includes("u-stranger"), "nobody else's records come with it");
+
+  // The researcher gets their studies and the applications to them.
+  const mine = (await H.exportMyData({ repo, principal: user("u-exp") })).json;
+  assert.deepEqual(mine.studies.map((s) => s.id), [sid]);
+  assert.deepEqual(mine.applications.map((a) => a.id), ["x-mine"]);
+
+  // A password is never handed back, even to its owner: it is only a hash.
+  const { accountUserId } = require("../src/lib/accounts");
+  const made = await H.registerAccount({ repo, body: { name: "Pw Person", email: "pw-exp@example.com", password: "correct horse battery staple" }, ip: "198.51.100.7" });
+  assert.equal(made.status, 201);
+  const stored = (await repo.all("accounts")).find((a) => a.email === "pw-exp@example.com");
+  const acct = (await H.exportMyData({ repo, principal: { userId: accountUserId(stored.id), provider: "password", details: stored.email } })).json;
+  assert.equal(acct.account.email, "pw-exp@example.com");
+  assert.equal(acct.account.password, undefined, "the stored hash never leaves the server");
+
+  // Signing in is required.
+  await assert.rejects(() => H.exportMyData({ repo, principal: null }), (e) => e.status === 401);
+});
+
+test("one caller cannot create accounts without limit", async () => {
+  const repo = fresh();
+  // The ceiling is set for shared networks — a campus or a mobile carrier puts many
+  // people behind one address — so it is well above what one person would ever need.
+  const make = (n) => H.registerAccount({ repo, body: { name: "Person " + n, email: `flood${n}@example.com`, password: "correct horse battery staple" }, ip: "203.0.113.9" });
+  for (let i = 0; i < 40; i++) await make(i);
+  await assert.rejects(() => make(99), (e) => e.status === 429);
+  // Somebody else is unaffected.
+  const other = await H.registerAccount({ repo, body: { name: "Elsewhere", email: "elsewhere@example.com", password: "correct horse battery staple" }, ip: "198.51.100.1" });
+  assert.equal(other.status, 201);
+});

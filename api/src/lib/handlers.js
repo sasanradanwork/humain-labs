@@ -3,7 +3,7 @@ const { screenFields } = require("./moderation");
 const { startStripeCheck } = require("./idcheck");
 const crypto = require("node:crypto");
 const V = require("./validate");
-const { PLATFORM_FEE_RATE, feeBreakdown, entry, studyMoney, gbp, pence, pounds } = require("./money");
+const { PLATFORM_FEE_RATE, FEE_PERCENT, feeBreakdown, entry, studyMoney, gbp, pence, pounds } = require("./money");
 const { forecast } = require("./forecast");
 const EL = require("./eligibility");
 const { trendFor } = require("./trending");
@@ -267,8 +267,42 @@ function features({ mailer }) {
   return { passwords: !!A.secret(), email: !!mailer, codesShown: process.env.DEV_SHOW_CODES === "1" };
 }
 
-async function health({ mailer }) {
-  return ok({ ok: true, backend: "azure", features: features({ mailer }) });
+/**
+ * Whether the deployment is actually working, not just answering.
+ *
+ * The old answer was three booleans about configuration, which a monitor can watch
+ * for years while the database is unreachable. This one tries the database, because
+ * a health check that does not touch its dependencies only tells you the web server
+ * is up — which was never the thing in doubt.
+ *
+ * Cosmos is the only hard dependency: without it nothing works, so a failure here
+ * answers 503 and a monitor can page on it. Stripe and mail are reported as
+ * configured or not rather than called, because a health check should not spend a
+ * third party's rate limit every minute, and because the site still does most of
+ * what it does without either.
+ */
+async function health({ repo, mailer, pay, bill, now = Date.now() }) {
+  const started = now;
+  let db = { ok: false };
+  try {
+    // A read of a container that is certain to exist, cheap and side-effect free.
+    await repo.get("votes", "health-probe");
+    db = { ok: true, ms: Date.now() - started };
+  } catch (e) {
+    db = { ok: false, error: e.code || e.name || "unreachable" };
+  }
+  const body = {
+    ok: db.ok,
+    backend: "azure",
+    checks: {
+      database: db,
+      // Configured, not called: see above.
+      stripe: { configured: !!(pay || bill), mode: bill && bill.stub ? "stand-in" : pay || bill ? "live key" : "off" },
+      email: { configured: !!mailer },
+    },
+    features: features({ mailer }),
+  };
+  return db.ok ? ok(body) : { status: 503, json: body };
 }
 
 /* ---------- signing in with an email address and a password ----------
@@ -299,8 +333,39 @@ function passwordRules(v) {
   return p;
 }
 
-async function registerAccount({ repo, body, now = Date.now() }) {
+/**
+ * How often one caller may do something that costs us a record.
+ *
+ * Signing in is already held back by the account's own lockout, but creating an
+ * account has no account to count against yet, so the count is kept against the
+ * caller instead — stored as a hash, because we have no reason to keep a log of
+ * who visited from where and every reason not to.
+ *
+ * The window rolls: the count resets once the oldest attempt in it has aged out.
+ * A person registering for themselves never reaches the limit; a script filling
+ * the table does so immediately.
+ */
+async function tooMany(repo, what, ip, { max, windowMs }, now = Date.now()) {
+  if (!ip) return; // nothing to count against, so nothing to count
+  const id = `lim:${what}:${crypto.createHash("sha256").update(String(ip)).digest("hex").slice(0, 32)}`;
+  const doc = (await repo.get("limits", id)) || { id, hits: [] };
+  const hits = (doc.hits || []).filter((t) => now - t < windowMs);
+  if (hits.length >= max) {
+    const wait = Math.ceil((windowMs - (now - hits[0])) / 60000);
+    throw new HttpError(429, `That's a lot of attempts from one place. Try again in ${wait} minute${wait === 1 ? "" : "s"}.`);
+  }
+  await repo.upsert("limits", { ...doc, hits: [...hits, now], at: new Date(now).toISOString() });
+}
+
+async function registerAccount({ repo, body, ip, now = Date.now() }) {
   if (!A.secret()) throw new HttpError(503, NO_PASSWORDS);
+  // Forty an hour from one address. That sounds generous for a person because it is
+  // not aimed at a person: a university puts a whole campus behind one address, and
+  // mobile networks put thousands of people behind one, so the population this site
+  // recruits from is exactly the population that shares addresses. A seminar signing
+  // up together has to work. A script filling the table wants thousands, so it still
+  // stops at the fortieth and the table stays the size a person could have made it.
+  await tooMany(repo, "register", ip, { max: 40, windowMs: 3600000 }, now);
   const b = body || {};
   const email = V.email(b.email, "Email", { required: true }).toLowerCase();
   const password = passwordRules(b.password);
@@ -1526,6 +1591,72 @@ async function forgetAccount(repo, principal) {
  * so the care those take — groups passed on, endorsements withdrawn, applications closed
  * — is not quietly skipped by going out through a different door.
  */
+/**
+ * Everything the site holds about whoever is asking, in one file.
+ *
+ * UK GDPR gives people the right to see their own data (Article 15) and to take it
+ * elsewhere in a usable form (Article 20). Deleting an account was already handled;
+ * this is the other half, and JSON satisfies "structured, commonly used and
+ * machine-readable" without anybody having to build an export pipeline.
+ *
+ * It returns what is held about *them*: their account, their profiles, their own
+ * applications, and the money lines that belong to those applications. It does not
+ * return other people's records — a researcher's export lists their studies and the
+ * applications to them, because those are their records too, but a participant's
+ * export never names another participant.
+ */
+async function exportMyData({ repo, principal, now = Date.now() }) {
+  needUser(principal);
+  const out = {
+    exportedAt: new Date(now).toISOString(),
+    about: "Everything HumAIn Labs holds about you. Passwords and verification codes are left out: the first is stored only as a hash that cannot be read back, and the second is short-lived and of no use to you.",
+    account: null,
+    researcherProfile: null,
+    participantProfile: null,
+    applications: [],
+    studies: [],
+    payments: [],
+  };
+
+  if (principal.provider === "password") {
+    const acc = await repo.get("accounts", A.accountIdFrom(principal.userId));
+    if (acc) {
+      const { password, sessions, ...rest } = acc;
+      out.account = rest;
+    }
+  } else {
+    out.account = { provider: principal.provider, signedInAs: principal.details };
+  }
+
+  const me = await myResearcher(repo, principal);
+  if (me) {
+    out.researcherProfile = me;
+    out.studies = await repo.where("studies", "researcherId", me.id);
+    for (const st of out.studies) {
+      // A researcher's own studies: who applied and what each place cost them.
+      out.applications.push(...(await repo.where("applications", "studyId", st.id)));
+      out.payments.push(...(await repo.where("ledger", "studyId", st.id)));
+    }
+  }
+
+  const p = await myParticipant(repo, principal);
+  if (p) {
+    out.participantProfile = publicParticipant(p);
+    const mine = await repo.where("applications", "userId", principal.userId);
+    out.applications.push(...mine);
+    // Only the lines about this person's own places, not the whole study's books.
+    for (const a of mine) {
+      const book = await repo.where("ledger", "studyId", a.studyId);
+      out.payments.push(...book.filter((e) => e.applicationId === a.id));
+    }
+  }
+
+  const photo = await repo.get("photos", principal.userId);
+  if (photo) out.profilePhoto = { present: true, type: photo.type || "", note: "The image itself is on your profile page." };
+
+  return ok(out);
+}
+
 async function deleteAccount({ repo, principal }) {
   needUser(principal);
   if (principal.provider !== "password")
@@ -1724,7 +1855,7 @@ async function ownApplication(repo, principal, id) {
   return a;
 }
 // Approve: move the participant to the next stage.
-async function advanceApplication({ repo, principal, params, pay, now = Date.now() }) {
+async function advanceApplication({ repo, principal, params, pay, bill, now = Date.now() }) {
   const a = await ownApplication(repo, principal, params.id);
   if (a.status === "withdrawn") throw new HttpError(409, "This participant has been withdrawn, so they can't move on.");
   const stage = Number.isInteger(a.stage) ? a.stage : 0;
@@ -1750,9 +1881,21 @@ async function advanceApplication({ repo, principal, params, pay, now = Date.now
           409,
           `All ${money.plan.places} places on this study are taken. Raise the number of participants if you want to take on more.`
         );
+      const fee = Math.round(each * PLATFORM_FEE_RATE);
+      // The card is charged before the place is written down, not after.
+      //
+      // This is the one ordering that cannot leave somebody out of pocket. A place is
+      // taken at the moment a participant starts the experiment, which is also the
+      // moment the researcher can no longer turn them away. Charge first and a decline
+      // simply means the advance does not happen: the participant stays at eligibility
+      // confirmed, having done no work, and nobody is owed anything. Write the place
+      // first and a decline leaves a person who has started a study that cannot pay
+      // them, which is not a position to put anyone in.
+      const charge = await chargeForPlace({ repo, bill, study, application: a, pence: each + fee });
       await addEntry(repo, {
         kind: "held", studyId: a.studyId, applicationId: a.id,
-        reward: each, fee: Math.round(each * PLATFORM_FEE_RATE), at: new Date(now).toISOString(),
+        reward: each, fee, at: new Date(now).toISOString(),
+        paymentId: charge.id || "",
         note: "Place taken: the experiment has started.",
       });
     } else {
@@ -1789,6 +1932,110 @@ async function advanceApplication({ repo, principal, params, pay, now = Date.now
  * the places count is a set of application ids it still read as one place — so the
  * study looked right while the researcher was charged twice.
  */
+/**
+ * Take the money for one place, or say clearly why it could not be taken.
+ *
+ * With no billing configured this does nothing and says so, which is how the site
+ * runs before a Stripe key exists and how every test that is not about money runs.
+ * With billing configured a researcher without a working card cannot take a place,
+ * because the alternative is recruiting people the platform has no way to pay.
+ */
+/* ---------- the researcher's card ---------- */
+/**
+ * What the researcher's billing looks like to them: whether a card is saved, what
+ * it is, and what a place will cost when one is taken.
+ */
+async function billingState({ repo, principal, bill }) {
+  const me = await needResearcher(repo, principal);
+  if (!bill) return ok({ billing: false, saved: false, feePercent: FEE_PERCENT });
+  let card = { saved: false };
+  if (me.stripeCustomerId) {
+    try {
+      card = await bill.cardState({ customerId: me.stripeCustomerId });
+    } catch {
+      // Stripe being unreachable is not the same as having no card, and must not
+      // read as "you never added one".
+      card = { saved: !!me.cardPaymentMethodId, brand: me.cardBrand || "card", last4: me.cardLast4 || "", unknown: true };
+    }
+  }
+  return ok({ billing: true, stub: !!bill.stub, feePercent: FEE_PERCENT, ...card });
+}
+
+/**
+ * Start saving a card. Stripe's own form does the collecting, so what comes back is
+ * a client secret and nothing that could identify a card.
+ */
+async function billingSetup({ repo, principal, bill }) {
+  const me = await needResearcher(repo, principal);
+  if (!bill) throw new HttpError(503, "Card payments aren't set up on this deployment yet.");
+  let customerId = me.stripeCustomerId;
+  if (!customerId) {
+    const payer = await bill.createPayer({ email: me.email, name: me.name, userId: principal.userId });
+    customerId = payer.id;
+    await repo.upsert("researchers", { ...me, stripeCustomerId: customerId });
+  }
+  const intent = await bill.startCard({ customerId });
+  // The stand-in saves the card as soon as setup starts, so the local flow can be
+  // walked end to end without a browser.
+  if (bill.stub) await billingConfirm({ repo, principal, bill });
+  return ok({ clientSecret: intent.clientSecret, stub: !!bill.stub });
+}
+
+/**
+ * Called once the browser has confirmed the card with Stripe. The id and the last
+ * four digits are copied onto the profile so a place can be charged later without
+ * asking Stripe who the card is every time.
+ */
+async function billingConfirm({ repo, principal, bill }) {
+  const me = await needResearcher(repo, principal);
+  if (!bill || !me.stripeCustomerId) throw new HttpError(409, "There's no card being set up.");
+  const card = await bill.cardState({ customerId: me.stripeCustomerId });
+  if (!card.saved) throw new HttpError(409, "That card wasn't saved. Try adding it again.");
+  await repo.upsert("researchers", {
+    ...me,
+    cardPaymentMethodId: card.paymentMethodId,
+    cardBrand: card.brand || "card",
+    cardLast4: card.last4 || "",
+    cardExpires: card.expires || "",
+  });
+  return ok({ saved: true, brand: card.brand, last4: card.last4, expires: card.expires });
+}
+
+/** Take the card off the account. Studies already running still owe what they owe. */
+async function billingForget({ repo, principal, bill }) {
+  const me = await needResearcher(repo, principal);
+  if (bill && me.cardPaymentMethodId) {
+    try {
+      await bill.forgetCard({ customerId: me.stripeCustomerId, paymentMethodId: me.cardPaymentMethodId });
+    } catch {
+      // Already gone at Stripe's end is the outcome we wanted anyway.
+    }
+  }
+  await repo.upsert("researchers", { ...me, cardPaymentMethodId: "", cardBrand: "", cardLast4: "", cardExpires: "" });
+  return ok({ saved: false });
+}
+
+async function chargeForPlace({ repo, bill, study, application, pence }) {
+  if (!bill) return { charged: false, why: "no-billing" };
+  const owner = study && (await repo.get("researchers", study.researcherId));
+  if (!owner || !owner.stripeCustomerId || !owner.cardPaymentMethodId)
+    throw new HttpError(402, "Add a payment card before taking on participants. Your card is charged for each place as it is taken, never before.");
+  try {
+    return await bill.chargePlace({
+      customerId: owner.stripeCustomerId,
+      paymentMethodId: owner.cardPaymentMethodId,
+      pence,
+      ref: application.id,
+      note: `HumAIn Labs — one place on ${study.title || "your study"}`,
+    });
+  } catch (e) {
+    // Stripe's own words are more use than ours, and the researcher is the one who
+    // can act on them. The place is not recorded, so this is safe to retry.
+    const why = e.declineCode === "insufficient_funds" ? "Your card was declined for insufficient funds." : e.message || "Your card was declined.";
+    throw new HttpError(402, `${why} The place hasn't been taken, so you can update your card and try again.`);
+  }
+}
+
 async function addEntry(repo, fields) {
   const row = entry(fields);
   await repo.upsert("ledger", { ...row, id: `led:${row.studyId}:${row.applicationId}:${row.kind}` });
@@ -2205,6 +2452,7 @@ async function contactSend({ body, mailer, now = Date.now() }) {
 
 module.exports = {
   contactSend, studyForecast, studyMoneyView, dismissNotification, notificationsFor,
+  billingState, billingSetup, billingConfirm, billingForget, exportMyData,
   payoutState, payoutSetup, payoutSweep, payEarned,
   idStart, identityEvent,
   publicData, network, me, verifyStart, verifyConfirm, fetchScholar, rorSearch, putProfile, createGroup, updateGroup, deleteGroup,

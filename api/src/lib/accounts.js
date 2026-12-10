@@ -19,7 +19,14 @@
  */
 const crypto = require("node:crypto");
 
-const COST = { N: 16384, r: 8, p: 1 };
+// scrypt's cost, as OWASP currently advises: N=2^17, r=8, p=1. Raising N raises the
+// memory it needs with it — 128 * N * r bytes, so 128 MiB here — and the old fixed
+// 64 MiB ceiling would have refused this outright. Deriving the ceiling from the cost
+// means the next raise needs one number changed, not two. Each hash records the cost
+// it was made with, so accounts stored under the old one keep working and are not
+// stranded by the change.
+const COST = { N: 131072, r: 8, p: 1 };
+const maxmemFor = ({ N, r }) => Math.max(64 * 1024 * 1024, 256 * N * r);
 const KEY_BYTES = 64;
 const SESSION_DAYS = 30;
 const COOKIE = "humain_session";
@@ -54,7 +61,7 @@ const b64url = (buf) => Buffer.from(buf).toString("base64url");
 
 /** "scrypt$16384$8$1$<salt>$<hash>" — the cost travels with the hash so it can be raised later. */
 function hashPassword(password, salt = crypto.randomBytes(16).toString("hex"), cost = COST) {
-  const key = crypto.scryptSync(String(password), salt, KEY_BYTES, { ...cost, maxmem: 64 * 1024 * 1024 });
+  const key = crypto.scryptSync(String(password), salt, KEY_BYTES, { ...cost, maxmem: maxmemFor(cost) });
   return `scrypt$${cost.N}$${cost.r}$${cost.p}$${salt}$${key.toString("hex")}`;
 }
 

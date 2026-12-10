@@ -1,0 +1,14 @@
+/* The two families the site uses, served from this origin.
+   They used to come from Google Fonts, which meant every visitor's IP address
+   reached Google before they had agreed to anything — the practice German courts
+   have held to breach GDPR, and not a defensible default for a site holding
+   research-participant data. The files are the same ones Google serves, taken from
+   the Fontsource packages on npm, and now nothing leaves the site to load them.
+   swap keeps text readable while they arrive. */
+@font-face{font-family:"Outfit";font-style:normal;font-weight:300;font-display:swap;src:url("/font/outfit-latin-300-normal.woff2") format("woff2")}
+@font-face{font-family:"Outfit";font-style:normal;font-weight:400;font-display:swap;src:url("/font/outfit-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"Outfit";font-style:normal;font-weight:500;font-display:swap;src:url("/font/outfit-latin-500-normal.woff2") format("woff2")}
+@font-face{font-family:"Outfit";font-style:normal;font-weight:600;font-display:swap;src:url("/font/outfit-latin-600-normal.woff2") format("woff2")}
+@font-face{font-family:"IBM Plex Sans";font-style:normal;font-weight:400;font-display:swap;src:url("/font/ibm-plex-sans-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"IBM Plex Sans";font-style:normal;font-weight:500;font-display:swap;src:url("/font/ibm-plex-sans-latin-500-normal.woff2") format("woff2")}
+@font-face{font-family:"IBM Plex Sans";font-style:normal;font-weight:600;font-display:swap;src:url("/font/ibm-plex-sans-latin-600-normal.woff2") format("woff2")}

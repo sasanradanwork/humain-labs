@@ -255,6 +255,7 @@ export function ParticipantProfile({ onDelete }) {
         <ChangePassword />
 
         {p && <Payouts />}
+        {p && <ParticipantExport />}
 
         {p && (
           <div className="fsec" style={{ marginTop: 26 }}>
@@ -283,6 +284,38 @@ export function ParticipantProfile({ onDelete }) {
  *
  * Bank details and identity go to Stripe, not to us. There is nothing to type here.
  */
+/** The same right to a copy, for people taking part. */
+function ParticipantExport() {
+  const { backend, toast } = useUI();
+  const [busy, setBusy] = useState(false);
+  const download = async () => {
+    setBusy(true);
+    try {
+      const data = await backend.exportMyData();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `humain-labs-my-data-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast("Your data has been downloaded.");
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="pcard">
+      <h2>Your data</h2>
+      <p className="small soft">A copy of everything we hold about you — your details and the studies you've applied to — as a JSON file.</p>
+      <button type="button" className="btn" disabled={busy} onClick={download}>
+        {busy ? "Preparing…" : "Download my data"}
+      </button>
+    </div>
+  );
+}
+
 function Payouts() {
   const { backend, toast } = useUI();
   const [state, setState] = useState(null);

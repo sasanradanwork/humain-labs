@@ -5,15 +5,19 @@ const { sessionCookie, sessionIsLive } = require("./lib/accounts");
 const { cosmosRepo } = require("./lib/repo");
 const { acsMailer } = require("./lib/mailer");
 const { payouts } = require("./lib/payouts");
+const { billing } = require("./lib/billing");
 const { HttpError } = require("./lib/validate");
 const H = require("./lib/handlers");
 const { verifyWebhook } = require("./lib/idcheck");
 
-let repo, mailer, pay;
+const MAX_BODY = 1024 * 1024; // a megabyte, which only a profile photo approaches
+let repo, mailer, pay, bill;
 const getRepo = () => (repo ||= cosmosRepo());
 const getMailer = () => (mailer === undefined ? (mailer = acsMailer()) : mailer);
 // Null when no key is set, which every handler that moves money checks for.
 const getPay = () => (pay === undefined ? (pay = payouts({ key: process.env.STRIPE_SECRET_KEY })) : pay);
+// Charging researchers runs on the same key as paying participants.
+const getBill = () => (bill === undefined ? (bill = billing({ key: process.env.STRIPE_SECRET_KEY })) : bill);
 
 function route(name, methods, path, handler) {
   app.http(name, {
@@ -23,12 +27,25 @@ function route(name, methods, path, handler) {
         // Some actions (such as withdrawing) send no body at all, which is fine.
         let body = null;
         if (["POST", "PUT"].includes(request.method)) {
+          // Nothing this API accepts is large. A profile photo is the biggest thing
+          // by far and it arrives base64-encoded, which is where the megabyte comes
+          // from; everything else is a few hundred bytes. Without a cap the server
+          // reads and parses whatever is sent, which makes a slow request free to
+          // produce and expensive to serve.
+          const declared = Number(request.headers.get?.("content-length") || 0);
+          if (declared > MAX_BODY) throw new HttpError(413, "That request is too large.");
           const text = await request.text();
+          if (text.length > MAX_BODY) throw new HttpError(413, "That request is too large.");
           if (text.trim()) {
             try { body = JSON.parse(text); } catch { throw new HttpError(400, "The request body must be JSON."); }
           }
         }
         const repo = getRepo();
+        // Who is calling, for the few places that count attempts. Static Web Apps
+        // puts the caller first in x-forwarded-for; anything after it was added by
+        // hops we trust, and anything the caller sent themselves sits behind it.
+        const fwd = String(request.headers.get?.("x-forwarded-for") || "").split(",")[0].trim();
+        const ip = fwd || String(request.headers.get?.("x-azure-clientip") || "");
         let principal = getPrincipal(request.headers);
         // A token says who someone was; the account says whether that still holds. A
         // password change or a reset raises the account's session generation, and a
@@ -40,7 +57,7 @@ function route(name, methods, path, handler) {
           principal = null;
           spent = true;
         }
-        const res = await handler({ repo, principal, params: request.params, query: request.query.get("q"), body, mailer: getMailer(), pay: getPay() });
+        const res = await handler({ repo, principal, params: request.params, query: request.query.get("q"), body, mailer: getMailer(), pay: getPay(), bill: getBill(), ip });
         // One cookie at most: the one a handler set, or the clearing of a session this
         // server has stopped honouring. Leaving a dead cookie in place would have the
         // browser send it on every request for a month, each time to be ignored.
@@ -70,6 +87,7 @@ route("authSignIn", ["POST"], "auth/signin", H.signInAccount);
 route("authSignOut", ["POST"], "auth/signout", H.signOutAccount);
 route("authPassword", ["POST"], "auth/password", H.changePassword);
 route("authAccount", ["DELETE"], "account", H.deleteAccount);
+route("exportMyData", ["GET"], "account/export", H.exportMyData);
 route("authResetStart", ["POST"], "auth/reset", H.resetStart);
 route("authResetConfirm", ["POST"], "auth/reset/confirm", H.resetConfirm);
 route("contact", ["POST"], "contact", H.contactSend);
@@ -78,6 +96,11 @@ route("studyMoney", ["GET"], "studies/{id}/money", H.studyMoneyView);
 route("payouts", ["GET"], "payouts", H.payoutState);
 route("payoutsSetup", ["POST"], "payouts/setup", H.payoutSetup);
 route("payoutsSweep", ["POST"], "payouts/sweep", H.payoutSweep);
+route("dismissNotification", ["POST"], "notifications/{id}/seen", H.dismissNotification);
+route("billingState", ["GET"], "billing", H.billingState);
+route("billingSetup", ["POST"], "billing/card", H.billingSetup);
+route("billingConfirm", ["POST"], "billing/card/confirm", H.billingConfirm);
+route("billingForget", ["DELETE"], "billing/card", H.billingForget);
 route("me", ["GET"], "me", H.me);
 route("profile", ["PUT"], "profile", H.putProfile);
 route("groupsCreate", ["POST"], "groups", H.createGroup);

@@ -66,7 +66,7 @@ function feeBreakdown(participantsWanted, rewardEach) {
 const ENTRY_KINDS = ["held", "released", "returned", "paid"];
 
 /** One entry. Amounts are in pence, because that is what they are added in. */
-function entry({ kind, studyId, applicationId, reward, fee = 0, at, note = "" }) {
+function entry({ kind, studyId, applicationId, reward, fee = 0, at, note = "", paymentId = "" }) {
   if (!ENTRY_KINDS.includes(kind)) throw new Error(`Unknown ledger entry: ${kind}`);
   return {
     kind,
@@ -76,6 +76,9 @@ function entry({ kind, studyId, applicationId, reward, fee = 0, at, note = "" })
     fee: Math.round(Number(fee) || 0),
     at: at || new Date().toISOString(),
     note: String(note || ""),
+    // What this line was charged against or paid by at Stripe, so a figure in the
+    // books can be traced to the money that actually moved.
+    paymentId: String(paymentId || ""),
   };
 }
 

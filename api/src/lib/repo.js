@@ -5,7 +5,7 @@
  */
 // The ledger is partitioned by study, because every question asked of it — what has
 // this study committed, what does it still owe — is a question about one study.
-const PARTITION = { researchers: "id", participants: "id", groups: "id", studies: "id", applications: "studyId", ledger: "studyId", uptime: "id", votes: "id", standings: "id", photos: "id", accounts: "id" };
+const PARTITION = { researchers: "id", participants: "id", groups: "id", studies: "id", applications: "studyId", ledger: "studyId", uptime: "id", limits: "id", votes: "id", standings: "id", photos: "id", accounts: "id" };
 const QUERYABLE = new Set(["id", "userId", "researcherId", "studyId", "ownerId", "handle", "groupId", "publicId"]);
 
 /**

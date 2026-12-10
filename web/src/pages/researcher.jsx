@@ -1494,6 +1494,127 @@ function DoiAdd({ onAdd, known, names }) {
   );
 }
 
+/**
+ * The card a researcher's places are charged against.
+ *
+ * Nothing is taken when a study is posted. A place costs money the moment somebody
+ * starts the experiment, and that is when this card is charged — so a study that
+ * recruits two people out of twenty pays for two. The card is kept at Stripe; the
+ * site only ever learns the last four digits.
+ */
+function PaymentCard() {
+  const { backend, toast } = useUI();
+  const [state, setState] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const look = async () => {
+    try {
+      setState(await backend.billing());
+    } catch {
+      setState({ unavailable: true });
+    }
+  };
+  useEffect(() => {
+    look();
+  }, []);
+
+  if (!state || state.unavailable) return null;
+
+  const act = async (fn, said) => {
+    setBusy(true);
+    try {
+      await fn();
+      toast(said);
+      await look();
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="pcard">
+      <h2>Payment card</h2>
+      {!state.billing ? (
+        <p className="small soft">
+          Card payments aren't switched on yet. You can post studies and recruit; nothing is charged.
+        </p>
+      ) : state.saved ? (
+        <>
+          <p className="pcard-have">
+            <span className="pcard-brand">{state.brand}</span> ending <strong>{state.last4}</strong>
+            {state.expires ? <span className="soft"> · expires {state.expires}</span> : null}
+          </p>
+          <p className="small soft">
+            Charged {state.feePercent ? `the reward plus ${state.feePercent}` : "per place"} each time a participant
+            starts your study. Never before.
+          </p>
+          <div className="actions">
+            <button type="button" className="btn" disabled={busy} onClick={() => act(() => backend.addCard(), "Card replaced.")}>
+              Replace card
+            </button>
+            <button type="button" className="btn btn-danger" disabled={busy} onClick={() => act(() => backend.removeCard(), "Card removed.")}>
+              Remove card
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="small soft">
+            You'll need a card before anyone can start your study. It's charged for one place at a time, as each
+            person starts — never up front, and nothing at all if nobody takes part.
+          </p>
+          <button type="button" className="btn btn-solid" disabled={busy} onClick={() => act(() => backend.addCard(), "Card saved.")}>
+            {busy ? "Saving…" : "Add a card"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Taking a copy of everything the site holds about you, which UK GDPR gives
+ * everyone the right to do. The file is built by the server and saved straight to
+ * disk, so nothing has to be read on screen to be useful.
+ */
+function DataExport() {
+  const { backend, toast } = useUI();
+  const [busy, setBusy] = useState(false);
+
+  const download = async () => {
+    setBusy(true);
+    try {
+      const data = await backend.exportMyData();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `humain-labs-my-data-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast("Your data has been downloaded.");
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="pcard">
+      <h2>Your data</h2>
+      <p className="small soft">
+        A copy of everything we hold about you — your profile, your studies and the applications to them — as a
+        JSON file.
+      </p>
+      <button type="button" className="btn" disabled={busy} onClick={download}>
+        {busy ? "Preparing…" : "Download my data"}
+      </button>
+    </div>
+  );
+}
+
 export function ProfileEditor({ onVerify, onScholar, onRor, onDelete }) {
   const { backend, toast } = useUI();
   const [handleAuto, setHandleAuto] = useState(!AUTH.researcher?.handle);
@@ -2045,6 +2166,12 @@ export function ProfileEditor({ onVerify, onScholar, onRor, onDelete }) {
               </>
             )}
           </div>
+          {!isNew && (
+            <>
+              <PaymentCard />
+              <DataExport />
+            </>
+          )}
           <div className="actions">
             <SubmitButton className="btn btn-solid">{isNew ? "Publish profile" : "Save changes"}</SubmitButton>
             {!isNew && (

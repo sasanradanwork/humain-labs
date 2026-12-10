@@ -177,6 +177,29 @@ function docBackend(store, kind) {
     },
     /* Payouts in the preview: the shape of the real thing with nothing behind it, so
        the flow can be walked through without a payment service. */
+    async billing() {
+      if (!needResearcher()) throw new UserError("Only researchers have a payment card here.");
+      return { billing: false, saved: false, feePercent: `${Math.round(PLATFORM_FEE_RATE * 100)}%` };
+    },
+    async addCard() {
+      throw new UserError("Cards can't be added in the preview. The live site takes payment through Stripe.");
+    },
+    async removeCard() {
+      throw new UserError("Cards can't be changed in the preview.");
+    },
+    async exportMyData() {
+      const me = session;
+      if (!me) throw new UserError("Sign in to download your data.");
+      return {
+        exportedAt: new Date().toISOString(),
+        about: "Everything the preview holds about you. The live site exports the same shape from the server.",
+        account: { email: me.email, name: me.name },
+        researcherProfile: mine() || null,
+        participantProfile: myParticipant() || null,
+        applications: S.applications.filter((a) => a.userId === me.userId),
+        studies: mine() ? S.studies.filter((s) => s.researcherId === mine().id) : [],
+      };
+    },
     async payouts() {
       const me = myParticipant();
       if (!me) throw new UserError("Set up your participant details before arranging payouts.");
@@ -1134,6 +1157,25 @@ function azureBackend() {
     },
     async payouts() {
       return api("GET", "payouts");
+    },
+    async billing() {
+      return api("GET", "billing");
+    },
+    async addCard() {
+      const r = await api("POST", "billing/card");
+      // With a real key the browser confirms the card with Stripe first; the
+      // stand-in has already saved it, so confirming now finishes the flow.
+      if (r.stub) await api("POST", "billing/card/confirm");
+      await self.after();
+      return r;
+    },
+    async removeCard() {
+      const r = await api("DELETE", "billing/card");
+      await self.after();
+      return r;
+    },
+    async exportMyData() {
+      return api("GET", "account/export");
     },
     async setupPayouts(returnUrl) {
       return api("POST", "payouts/setup", { returnUrl });

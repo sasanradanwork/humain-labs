@@ -20,16 +20,17 @@
 <meta name="twitter:title" content="HumAIn Labs — research needs people">
 <meta name="twitter:description" content="Find a study to take part in, or recruit participants for your own.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -7 68 68'%3E%3Crect x='-10' y='-7' width='68' height='68' rx='14' fill='%231D2648'/%3E%3Cpath d='M19 20V40L2.5 71Q-1 80 8 80H48Q57 80 53.5 71L37 40V20M11 20H45' transform='translate(0 -18)' fill='none' stroke='%23E7EAF3' stroke-width='9' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>.loading{padding:80px 0;text-align:center}</style>
+<link rel="stylesheet" href="/font/fonts.css">
+<link rel="preload" href="/font/outfit-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/font/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script>try{var t=localStorage.getItem("humain-labs-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
-<div id="root"><div class="loading" style="padding:80px 0;text-align:center">Loading…</div></div>
+<div id="root"><div class="loading">Loading…</div></div>
 <!-- The world map is loaded from a CDN rather than bundled: the map data alone is larger than this app. -->
-<script src="https://cdn.jsdelivr.net/npm/jsvectormap@1.6.0/dist/jsvectormap.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jsvectormap@1.6.0/dist/maps/world.js"></script>
+<script src="/vendor/jsvectormap.min.js"></script>
+<script src="/vendor/world.js"></script>
 <script type="module" src="/src/main.jsx"></script>
 </body>
 </html>

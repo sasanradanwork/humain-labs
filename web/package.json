@@ -6,7 +6,7 @@
   "description": "HumAIn Labs front end: React + Vite, built to a single self-contained page",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/csp.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

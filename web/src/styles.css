@@ -2759,3 +2759,12 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .boundary h1{font-size:1.6rem;margin:0 0 12px}
 .boundary p{color:var(--ink-soft);line-height:1.6;margin:0 0 18px}
 .boundary-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:22px}
+
+/* The card panel and the data-export panel: quiet boxes on the profile pages, the
+   same weight as the verification block they sit beside. */
+.pcard{margin:22px 0 0;padding:18px 20px;border-radius:14px;background:var(--paper-2)}
+.pcard h2{margin:0 0 8px;font-size:1rem}
+.pcard p{margin:0 0 12px;line-height:1.55}
+.pcard .actions{margin-top:12px;display:flex;gap:10px;flex-wrap:wrap}
+.pcard-have{font-size:1.02rem}
+.pcard-brand{text-transform:capitalize}
