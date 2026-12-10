@@ -2379,13 +2379,38 @@ async function payoutSetup({ repo, principal, body, pay }) {
   if (!/^https?:\/\//.test(back)) throw bad("Where to return to is missing.");
 
   let id = me.stripeAccountId;
+  let attempt = Number(me.payoutAttempt) || 0;
+
+  // An account opened under earlier settings has to be abandoned, not reused.
+  //
+  // Accounts created before this platform said "individual" were treated by Stripe as
+  // businesses, and onboarding asked those people for a company structure and a company
+  // number. Reusing the stored id means a new link onto that same old account, so the
+  // person sees the same wrong questions no matter what is fixed here. Only an account
+  // that has gone nowhere is discarded: once it is ready, money may have moved through
+  // it, and the right thing then is to leave it alone.
+  if (id) {
+    try {
+      const state = await pay.accountState({ accountId: id });
+      if (state.entityType && state.entityType !== "individual" && !state.ready) {
+        id = "";
+        attempt += 1;
+      }
+    } catch {
+      // If Stripe cannot be asked, carry on with what we have rather than opening a
+      // second account on a guess.
+    }
+  }
+
   try {
     if (!id) {
-      const made = await pay.createRecipient({ email: me.email, name: me.name, country: me.country, userId: principal.userId });
+      const made = await pay.createRecipient({
+        email: me.email, name: me.name, country: me.country, userId: principal.userId, attempt,
+      });
       id = made.id;
       // Written down before they are sent anywhere: if the tab dies on the way, they
       // come back to the same account instead of starting a second one.
-      await repo.upsert("participants", { ...me, stripeAccountId: id, payoutsReady: false });
+      await repo.upsert("participants", { ...me, stripeAccountId: id, payoutAttempt: attempt, payoutsReady: false });
     }
   } catch (e) {
     throw fromStripe(e, "Stripe wouldn't set up a payout account");

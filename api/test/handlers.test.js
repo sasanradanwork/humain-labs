@@ -3171,3 +3171,46 @@ test("a participant is onboarded as a person, never as a business", async () => 
   assert.equal(sent[2].display_name, "r@example.com");
   assert.equal(sent[2].identity.entity_type, "individual");
 });
+
+test("an account opened as a business is replaced, not reused", async () => {
+  // The reason a fix to account creation appeared to change nothing: the stored id was
+  // reused, so a new onboarding link pointed at the same old business-typed account.
+  const repo = fresh();
+  await H.putParticipant({ repo, principal: user("u-redo"), body: { name: "Pat Person", email: "pat@example.com", age: 30, country: "United Kingdom" } });
+  const p0 = (await repo.where("participants", "userId", "u-redo"))[0];
+  await repo.upsert("participants", { ...p0, stripeAccountId: "acct_old", emailConfirmed: true, idVerified: true });
+
+  const made = [];
+  const pay = {
+    async accountState({ accountId }) {
+      // What Stripe says about the account opened before entity_type was set.
+      return accountId === "acct_old"
+        ? { id: accountId, entityType: "company", ready: false, submitted: false, needs: [], disabled: null }
+        : { id: accountId, entityType: "individual", ready: false, submitted: false, needs: [], disabled: null };
+    },
+    async createRecipient(args) {
+      made.push(args);
+      return { id: "acct_new" };
+    },
+    async onboardingLink({ accountId }) {
+      return { url: "https://connect.stripe.com/" + accountId };
+    },
+  };
+
+  const out = await H.payoutSetup({ repo, principal: user("u-redo"), body: { returnUrl: "https://x.test/back" }, pay });
+  assert.match(out.json.url, /acct_new$/, "onboarding points at the replacement");
+  assert.equal(made.length, 1);
+  assert.equal(made[0].attempt, 1, "a new idempotency key, or Stripe returns the old account");
+  const after = (await repo.where("participants", "userId", "u-redo"))[0];
+  assert.equal(after.stripeAccountId, "acct_new");
+
+  // An account that is already working is left alone, whatever its type: money may
+  // have moved through it.
+  const p1 = (await repo.where("participants", "userId", "u-redo"))[0];
+  await repo.upsert("participants", { ...p1, stripeAccountId: "acct_live" });
+  made.length = 0;
+  pay.accountState = async ({ accountId }) => ({ id: accountId, entityType: "company", ready: true, submitted: true, needs: [], disabled: null });
+  const keep = await H.payoutSetup({ repo, principal: user("u-redo"), body: { returnUrl: "https://x.test/back" }, pay });
+  assert.match(keep.json.url, /acct_live$/);
+  assert.equal(made.length, 0, "nothing new is opened");
+});

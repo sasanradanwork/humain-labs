@@ -87,7 +87,7 @@ function splitName(name) {
   return { given_name: parts[0], surname: parts.slice(1).join(" ") };
 }
 
-async function createRecipient({ key, email, name, country, userId, http }) {
+async function createRecipient({ key, email, name, country, userId, attempt = 0, http }) {
   const iso = countryCode(country);
   if (!iso) {
     const e = new Error(
@@ -137,7 +137,10 @@ async function createRecipient({ key, email, name, country, userId, http }) {
     },
     metadata: { userId: String(userId || "") },
   };
-  const a = await call(key, "/v2/core/accounts", { json: body, http, idempotencyKey: `acct:${userId}` });
+  // The attempt number is part of the key on purpose. Stripe serves a repeated key the
+  // original response, so without it a second attempt would hand back the very account
+  // we were trying to replace.
+  const a = await call(key, "/v2/core/accounts", { json: body, http, idempotencyKey: `acct:${userId}:${attempt}` });
   return { id: a.id };
 }
 
@@ -158,7 +161,7 @@ async function onboardingLink({ key, accountId, refreshUrl, returnUrl, http }) {
 
 /** Where an account has got to. Asked after onboarding, and on account.updated. */
 async function accountState({ key, accountId, http }) {
-  const a = await call(key, `/v2/core/accounts/${encodeURIComponent(accountId)}?include=configuration.recipient,requirements`, {
+  const a = await call(key, `/v2/core/accounts/${encodeURIComponent(accountId)}?include=identity,configuration.recipient,requirements`, {
     method: "GET",
     http,
   });
@@ -172,6 +175,7 @@ async function accountState({ key, accountId, http }) {
     .filter(Boolean);
   return {
     id: a.id,
+    entityType: a?.identity?.entity_type || "",
     ready: cap ? cap.status === "active" : false,
     submitted: outstanding.length === 0,
     needs: outstanding,
@@ -214,7 +218,7 @@ function stubStripe() {
     stub: true,
     async createRecipient({ email, country, userId }) {
       const id = `acct_stub_${++n}`;
-      accounts.set(id, { id, email, country, ready: false, submitted: false });
+      accounts.set(id, { id, email, country, entityType: "individual", ready: false, submitted: false });
       return { id, ready: false, needs: ["external_account"], stub: true };
     },
     async onboardingLink({ accountId }) {
@@ -228,7 +232,7 @@ function stubStripe() {
     },
     async accountState({ accountId }) {
       const a = accounts.get(accountId) || { ready: false, submitted: false };
-      return { id: accountId, ready: !!a.ready, submitted: !!a.submitted, needs: a.ready ? [] : ["external_account"], disabled: null, stub: true };
+      return { id: accountId, entityType: a.entityType || "individual", ready: !!a.ready, submitted: !!a.submitted, needs: a.ready ? [] : ["external_account"], disabled: null, stub: true };
     },
     async sendReward({ accountId, pence, ref }) {
       return { id: `tr_stub_${ref}`, pence: Math.round(pence), at: new Date().toISOString(), stub: true };
