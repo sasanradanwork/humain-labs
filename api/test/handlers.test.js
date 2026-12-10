@@ -2963,3 +2963,42 @@ test("one caller cannot create accounts without limit", async () => {
   const other = await H.registerAccount({ repo, body: { name: "Elsewhere", email: "elsewhere@example.com", password: "correct horse battery staple" }, ip: "198.51.100.1" });
   assert.equal(other.status, 201);
 });
+
+test("when Stripe refuses, the person is told what it said", async () => {
+  // Anything that is not an HttpError leaves this API as "Something went wrong on our
+  // side", which tells nobody anything. Stripe's own sentence has to survive the trip.
+  const { billing } = require("../src/lib/billing");
+  const repo = fresh();
+  await verifiedProfile(repo, "u-sfail", { handle: "h-sfail" });
+  // A live secret key without its publishable twin is refused earlier, by design.
+  const hadKey = process.env.STRIPE_PUBLISHABLE_KEY;
+  process.env.STRIPE_PUBLISHABLE_KEY = "pk_test_pretend";
+  try {
+  const refusing = billing({
+    key: "sk_test_pretend",
+    http: async () => ({ ok: false, status: 400, json: async () => ({ error: { message: "Invalid email address: ." } }) }),
+  });
+  await assert.rejects(
+    () => H.billingSetup({ repo, principal: user("u-sfail"), bill: refusing }),
+    (e) => {
+      assert.equal(e.status, 400);
+      assert.match(e.message, /Stripe wouldn't set up a billing account/);
+      assert.match(e.message, /Invalid email address/);
+      return true;
+    }
+  );
+
+  // A card the bank turns down is the person's to fix, so it keeps its own status.
+  const declining = billing({
+    key: "sk_test_pretend",
+    http: async () => ({ ok: false, status: 402, json: async () => ({ error: { message: "Your card was declined.", code: "card_declined" } }) }),
+  });
+  await assert.rejects(
+    () => H.billingSetup({ repo, principal: user("u-sfail"), bill: declining }),
+    (e) => e.status === 402
+  );
+  } finally {
+    if (hadKey === undefined) delete process.env.STRIPE_PUBLISHABLE_KEY;
+    else process.env.STRIPE_PUBLISHABLE_KEY = hadKey;
+  }
+});

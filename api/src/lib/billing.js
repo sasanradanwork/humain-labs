@@ -45,7 +45,12 @@ async function call(key, path, { form, idempotencyKey, http = fetch, method = "P
 
 /** The researcher's customer record, made once and kept on their profile. */
 async function createPayer({ key, email, name, userId, http }) {
-  const form = new URLSearchParams({ email: email || "", name: name || "", "metadata[userId]": String(userId || "") });
+  // Only what we actually have. Stripe rejects an empty email outright rather than
+  // treating it as absent, so sending "" because a field happened to be blank fails
+  // the whole call.
+  const form = new URLSearchParams({ "metadata[userId]": String(userId || "") });
+  if (email) form.set("email", String(email));
+  if (name) form.set("name", String(name));
   const c = await call(key, "/customers", { form, idempotencyKey: `cus:${userId}`, http });
   return { id: c.id };
 }

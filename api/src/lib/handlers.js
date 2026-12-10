@@ -1947,6 +1947,22 @@ async function advanceApplication({ repo, principal, params, pay, bill, now = Da
  * because the alternative is recruiting people the platform has no way to pay.
  */
 /* ---------- the researcher's card ---------- */
+
+/**
+ * Turn a failure from Stripe into something the person can read.
+ *
+ * Anything that isn't an HttpError leaves this API as "Something went wrong on our
+ * side", which is true but useless: it tells neither the researcher what to do nor us
+ * what broke. Stripe says precisely what it objected to, and that sentence is far more
+ * use than ours — so it is passed through, with the step that failed named around it.
+ */
+function fromStripe(e, doing) {
+  if (e instanceof HttpError) return e;
+  const said = e && e.message ? e.message : "no reason given";
+  // 402 and 400 are the person's to fix; anything else is Stripe's or ours.
+  const status = e && e.status === 402 ? 402 : e && e.status >= 400 && e.status < 500 ? 400 : 502;
+  return new HttpError(status, `${doing}: ${said}`);
+}
 /**
  * What the researcher's billing looks like to them: whether a card is saved, what
  * it is, and what a place will cost when one is taken.
@@ -1992,12 +2008,21 @@ async function billingSetup({ repo, principal, bill }) {
   if (!bill.stub && !process.env.STRIPE_PUBLISHABLE_KEY)
     throw new HttpError(503, "Card payments are half set up: the secret key is in place but STRIPE_PUBLISHABLE_KEY is missing, and the browser needs it to send a card to Stripe.");
   let customerId = me.stripeCustomerId;
-  if (!customerId) {
-    const payer = await bill.createPayer({ email: me.email, name: me.name, userId: principal.userId });
-    customerId = payer.id;
-    await repo.upsert("researchers", { ...me, stripeCustomerId: customerId });
+  try {
+    if (!customerId) {
+      const payer = await bill.createPayer({ email: me.email, name: me.name, userId: principal.userId });
+      customerId = payer.id;
+      await repo.upsert("researchers", { ...me, stripeCustomerId: customerId });
+    }
+  } catch (e) {
+    throw fromStripe(e, "Stripe wouldn't set up a billing account");
   }
-  const intent = await bill.startCard({ customerId });
+  let intent;
+  try {
+    intent = await bill.startCard({ customerId });
+  } catch (e) {
+    throw fromStripe(e, "Stripe wouldn't start the card form");
+  }
   // The stand-in saves the card as soon as setup starts, so the local flow can be
   // walked end to end without a browser.
   if (bill.stub) await billingConfirm({ repo, principal, bill });
@@ -2012,7 +2037,12 @@ async function billingSetup({ repo, principal, bill }) {
 async function billingConfirm({ repo, principal, bill }) {
   const me = await needResearcher(repo, principal);
   if (!bill || !me.stripeCustomerId) throw new HttpError(409, "There's no card being set up.");
-  const card = await bill.cardState({ customerId: me.stripeCustomerId });
+  let card;
+  try {
+    card = await bill.cardState({ customerId: me.stripeCustomerId });
+  } catch (e) {
+    throw fromStripe(e, "Stripe wouldn't confirm the card");
+  }
   if (!card.saved) throw new HttpError(409, "That card wasn't saved. Try adding it again.");
   await repo.upsert("researchers", {
     ...me,
@@ -2338,15 +2368,23 @@ async function payoutSetup({ repo, principal, body, pay }) {
   if (!/^https?:\/\//.test(back)) throw bad("Where to return to is missing.");
 
   let id = me.stripeAccountId;
-  if (!id) {
-    const made = await pay.createRecipient({ email: me.email, country: me.country, userId: principal.userId });
-    id = made.id;
-    // Written down before they are sent anywhere: if the tab dies on the way, they
-    // come back to the same account instead of starting a second one.
-    await repo.upsert("participants", { ...me, stripeAccountId: id, payoutsReady: false });
+  try {
+    if (!id) {
+      const made = await pay.createRecipient({ email: me.email, country: me.country, userId: principal.userId });
+      id = made.id;
+      // Written down before they are sent anywhere: if the tab dies on the way, they
+      // come back to the same account instead of starting a second one.
+      await repo.upsert("participants", { ...me, stripeAccountId: id, payoutsReady: false });
+    }
+  } catch (e) {
+    throw fromStripe(e, "Stripe wouldn't set up a payout account");
   }
-  const link = await pay.onboardingLink({ accountId: id, refreshUrl: back, returnUrl: back });
-  return ok({ url: link.url, stub: !!link.stub });
+  try {
+    const link = await pay.onboardingLink({ accountId: id, refreshUrl: back, returnUrl: back });
+    return ok({ url: link.url, stub: !!link.stub });
+  } catch (e) {
+    throw fromStripe(e, "Stripe wouldn't open the payout form");
+  }
 }
 
 /**
