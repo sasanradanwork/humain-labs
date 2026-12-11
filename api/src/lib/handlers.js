@@ -2933,6 +2933,8 @@ async function payEarned(repo, pay, application, now = Date.now()) {
       accountId: who.stripeAccountId,
       pence: owed,
       ref: application.id,
+      // Which account this is going to, so a new one after a reset is a new request.
+      attempt: Number(who.payoutAttempt) || 0,
       note: "HumAIn Labs study reward",
     });
     await addEntry(repo, {

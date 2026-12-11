@@ -436,7 +436,7 @@ function readyFrom(account) {
  * `ref` must be stable for this one payment — it is the idempotency key, so a retry
  * after a timeout settles onto the same transfer instead of making a second one.
  */
-async function sendReward({ key, accountId, pence, ref, note, http }) {
+async function sendReward({ key, accountId, pence, ref, note, attempt, http }) {
   const amount = Math.round(Number(pence) || 0);
   if (amount <= 0) throw new Error("A reward has to be worth something to send.");
   const form = new URLSearchParams({
@@ -446,7 +446,17 @@ async function sendReward({ key, accountId, pence, ref, note, http }) {
     "metadata[ref]": String(ref || ""),
   });
   if (note) form.set("description", String(note).slice(0, 200));
-  const t = await call(key, "/v1/transfers", { form, http, idempotencyKey: `xfer:${ref}` });
+  // The key carries which payout account this is going to, not just which application
+  // it is for.
+  //
+  // A key is a promise that the same key means the same request, and Stripe refuses it
+  // outright when the parameters differ — which is what happens the moment somebody
+  // starts payout setup again: the application is the same, the destination is a
+  // brand-new account, and the withdrawal fails with an idempotency error instead of
+  // paying. The attempt number changes only when they open a new account, so an
+  // ordinary retry after a dropped reply still lands on the original transfer and
+  // cannot pay twice.
+  const t = await call(key, "/v1/transfers", { form, http, idempotencyKey: `xfer:${ref}:${Number(attempt) || 0}` });
   return { id: t.id, pence: t.amount, at: new Date((t.created || 0) * 1000).toISOString() };
 }
 

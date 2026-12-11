@@ -3974,3 +3974,59 @@ test("a submission carries a cleaned address, not the raw header", async () => {
   assert.equal(out.status, 200);
   assert.equal(pay.detailsOf(acct).tos.ip, "51.140.1.2", "no port, no proxy chain");
 });
+
+test("starting payout setup again does not jam the next withdrawal", async () => {
+  // The withdrawal failed with "Keys for idempotent requests can only be used with the
+  // same parameters they were first used with". The key was the application id alone,
+  // so after a reset the same key was reused with a different destination — which is
+  // exactly what an idempotency key is supposed to refuse.
+  const { payouts } = require("../src/lib/payouts");
+  const keys = [];
+  const pay = payouts({
+    key: "sk_test_pretend",
+    http: async (_url, opts) => {
+      keys.push((opts.headers || {})["Idempotency-Key"]);
+      return { ok: true, status: 200, json: async () => ({ id: "tr_1", amount: 2000, created: 0 }) };
+    },
+  });
+
+  const send = (accountId, attempt) => pay.sendReward({ accountId, pence: 2000, ref: "app-1", attempt });
+
+  // The same application to the same account retries onto the same key, so a dropped
+  // reply cannot pay somebody twice.
+  await send("acct_old", 0);
+  await send("acct_old", 0);
+  assert.equal(keys[0], keys[1], "a plain retry must collapse onto the first transfer");
+
+  // After a reset the account is new and the attempt has moved on, so it is a
+  // different request and Stripe is allowed to make it.
+  await send("acct_new", 1);
+  assert.notEqual(keys[2], keys[0], "a new payout account is a new request");
+});
+
+test("the withdrawal carries the attempt the participant's account was opened under", async () => {
+  const { stubStripe } = require("../src/lib/payouts");
+  const pay = stubStripe();
+  const seen = [];
+  const wrapped = { ...pay, sendReward: async (a) => { seen.push(a); return pay.sendReward(a); } };
+  const repo = fresh();
+  await verifiedProfile(repo, "u1");
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 1, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p1");
+  const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(study.id) })).json;
+  await run(H.payoutSetup, { repo, principal: user("p1"), body: { returnUrl: "https://humainlabs.org/#/participant" }, pay: wrapped });
+  // Start again: a new account, and the attempt moves on with it.
+  await run(H.payoutReset, { repo, principal: user("p1"), pay: wrapped });
+  await run(H.payoutSetup, { repo, principal: user("p1"), body: { returnUrl: "https://humainlabs.org/#/participant" }, pay: wrapped });
+  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay: wrapped });
+
+  const out = await run(H.payoutSweep, { repo, principal: user("p1"), pay: wrapped });
+  assert.equal(out.status, 200);
+  const transfer = seen[seen.length - 1];
+  const saved = (await repo.all("participants")).find((p) => p.userId === "p1");
+  assert.equal(transfer.attempt, saved.payoutAttempt, "the transfer names the account it is going to");
+  assert.ok(transfer.attempt >= 1, "and that has moved on since the reset");
+});
