@@ -2699,9 +2699,20 @@ async function payoutDetails({ repo, principal, body, pay, ip, userAgent, now = 
   const year = new Date(now).getUTCFullYear();
   const day = V.int(b.day, "Day of birth", { min: 1, max: 31, required: true });
   const month = V.int(b.month, "Month of birth", { min: 1, max: 12, required: true });
-  // Stripe refuses anyone under 13, and this site is for adults, so the message says
-  // the real rule rather than letting Stripe refuse it later in words nobody expects.
-  const born = V.int(b.year, "Year of birth", { min: year - 120, max: year - 18, required: true });
+  // Being 18 is the rule that means something here, and it is checked against.
+  //
+  // The lower bound is only there to catch a typo, so it is a flat 1900 rather than a
+  // sliding 120 years. A sliding floor landed on 1906 and quietly rejected Stripe's own
+  // test dates of birth — 1901-01-01 and 1902-01-01, the only values that verify in a
+  // sandbox — which made the whole flow impossible to try end to end. A floor that
+  // blocks testing costs more than it catches.
+  // The floor is a fixed 1900, not a sliding 120 years. Stripe's own limit is 13 to 120
+  // years old, and the dates of birth that verify in a sandbox are 1901-01-01 and
+  // 1902-01-01; a sliding floor landed on 1906 and rejected both, so a test account
+  // could never be made ready. Refusing somebody for being too old is also the worse
+  // failure: nobody is harmed by an odd year, and a real person turned away at the last
+  // field has no way round it. Eighteen is this site's own rule and stays.
+  const born = V.int(b.year, "Year of birth", { min: 1900, max: year - 18, required: true });
 
   // Not a checkbox we can shrug at: Stripe needs a contract with the person it pays,
   // and this is the record that one exists. Without agreement there is nothing to send.
@@ -2720,7 +2731,7 @@ async function payoutDetails({ repo, principal, body, pay, ip, userAgent, now = 
       surname: names.surname,
       address: { line1, line2, city, postalCode, country: countryCode(me.country) },
       dob: { day, month, year: born },
-      tos: { at: new Date(now).toISOString(), ip: ip || "", userAgent: userAgent || "" },
+      tos: { at: new Date(now).toISOString(), ip: clientIp(ip), userAgent: userAgent || "" },
     });
     await pay.attachBankAccount({ accountId: me.stripeAccountId, token });
   } catch (e) {
@@ -2737,6 +2748,39 @@ async function payoutDetails({ repo, principal, body, pay, ip, userAgent, now = 
   }
   await repo.upsert("participants", { ...me, payoutsReady: !!state.ready, payoutsCheckedAt: new Date(now).toISOString() });
   return ok({ ready: !!state.ready, needs: state.needs || [] });
+}
+
+/**
+ * A plain IP address, out of whatever the host put in front of us.
+ *
+ * Stripe refused "Invalid IP Address. Must be a valid IPv4 or IPv6 address" because
+ * what arrives here is rarely a bare address: Azure appends the source port
+ * ("1.2.3.4:56789"), IPv6 arrives bracketed with a port, proxies prepend a list, and
+ * Node's own socket reports IPv4 as "::ffff:127.0.0.1". Any of those sent as-is fails,
+ * and it fails at the end of a form somebody has just filled in.
+ *
+ * Returns "" when nothing valid can be read, so the caller can leave the field out
+ * rather than send something Stripe will reject.
+ */
+function clientIp(value) {
+  let v = String(value || "").split(",")[0].trim();
+  if (!v) return "";
+  // [2001:db8::1]:443 — bracketed IPv6, with or without a port.
+  const bracketed = v.match(/^\[([^\]]+)\](?::\d+)?$/);
+  if (bracketed) v = bracketed[1];
+  // 1.2.3.4:56789 — a port on an IPv4 address. One colon only, or it is IPv6.
+  else if ((v.match(/:/g) || []).length === 1 && v.includes(".")) v = v.split(":")[0];
+  // ::ffff:127.0.0.1 — how Node reports an IPv4 socket.
+  const mapped = v.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (mapped) v = mapped[1];
+
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(v)) {
+    return v.split(".").every((n) => Number(n) <= 255) ? v : "";
+  }
+  // IPv6: hex groups and colons, optionally with a trailing IPv4 part.
+  if (/^[0-9a-f:]+$/i.test(v) && v.includes(":")) return v;
+  if (/^[0-9a-f:]+:\d{1,3}(\.\d{1,3}){3}$/i.test(v)) return v;
+  return "";
 }
 
 /** First word is the given name, the rest the surname. Stripe wants them apart. */
@@ -3045,7 +3089,7 @@ module.exports = {
   // Exported so the projection can be tested directly: what must never leave the server
   // is worth a test that does not depend on routing.
   publicResearcher, PUBLIC_RESEARCHER_FIELDS,
-  stripeEvent, payoutsReadyFrom, returnPlace, claimPlace, contactTo, payoutSession, payoutDetails, splitWholeName,
+  stripeEvent, payoutsReadyFrom, returnPlace, claimPlace, contactTo, payoutSession, payoutDetails, splitWholeName, clientIp,
   contactSend, studyForecast, studyMoneyView, dismissNotification, notificationsFor,
   billingState, billingSetup, billingConfirm, billingForget, exportMyData,
   payoutState, payoutSetup, payoutSweep, payoutReset, payEarned,

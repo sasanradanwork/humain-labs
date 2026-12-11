@@ -365,7 +365,7 @@ function PayoutForm({ onSave, onDone, country, name }) {
         stored here.
       </p>
 
-      <div className="pay-fields">
+      <div className="pay-row">
         <Field label="Name on the account">
           <input name="holder" defaultValue={name || ""} autoComplete="name" required maxLength={120} />
         </Field>
@@ -377,7 +377,7 @@ function PayoutForm({ onSave, onDone, country, name }) {
         </Field>
       </div>
 
-      <div className="pay-fields">
+      <div className="pay-row">
         <Field label="Address">
           <input name="line1" autoComplete="address-line1" required maxLength={200} />
         </Field>
@@ -392,7 +392,7 @@ function PayoutForm({ onSave, onDone, country, name }) {
         </Field>
       </div>
 
-      <div className="pay-fields">
+      <div className="pay-row pay-short">
         <Field label="Day of birth">
           <input name="day" inputMode="numeric" placeholder="4" required maxLength={2} />
         </Field>

@@ -475,6 +475,8 @@ test("every endpoint guards itself, because the platform no longer does", () => 
     identityEvent: "the identity provider's webhook, checked by signature",
     stripeEvent: "Stripe's money and account webhook, checked by signature",
     contactTo: "works out an address from a topic; reads nothing",
+    clientIp: "cleans up an address string; touches nothing",
+    splitWholeName: "splits a name; touches nothing",
     payoutsReadyFrom: "reads a capability out of an event; touches nothing",
     publicResearcher: "a projection, not an endpoint",
     returnPlace: "internal, called by the withdrawal that already checked who is asking",
@@ -3845,6 +3847,7 @@ test("a participant gives their payout details on this site, and never a bank nu
   assert.equal((await details({ postcode: "" })).status, 400);
   assert.equal((await details({ month: 13 })).status, 400);
   assert.equal((await details({ year: 2020 })).status, 400, "this site is for adults");
+  assert.equal((await details({ year: 1899 })).status, 400, "and a typo is still caught");
   // Agreement is not a formality: Stripe needs a contract with the person it pays.
   const noTick = await details({ agreed: false });
   assert.equal(noTick.status, 400);
@@ -3873,6 +3876,13 @@ test("a participant gives their payout details on this site, and never a bank nu
 
   // The bank account arrives as a token and is attached to the account.
   assert.equal(pay.bankOf(acct).last4, "1234");
+
+  // Stripe documents 1901-01-01 and 1902-01-01 as the dates of birth that verify in a
+  // sandbox; any other gives a no-match. A sliding 120-year floor landed on 1906 and
+  // rejected both, so a test account could never be made ready.
+  assert.equal((await details({ day: 1, month: 1, year: 1901 })).status, 200, "Stripe's test dates of birth have to be usable");
+  assert.equal((await details({ day: 1, month: 1, year: 1902 })).status, 200);
+  assert.deepEqual(pay.detailsOf(acct).dob, { day: 1, month: 1, year: 1902 });
 
   // And the account is now payable, read back from Stripe rather than assumed.
   assert.equal(done.json.ready, true);
@@ -3921,4 +3931,46 @@ test("every Stripe path in the payouts file names its API version", () => {
   for (const p of paths) {
     assert.match(p, /^\/v[12]\//, `${p} does not name an API version`);
   }
+});
+
+test("the address Stripe is given is a plain IP, whatever the host put in front of us", () => {
+  // Stripe refused a real submission with "Invalid IP Address. Must be a valid IPv4 or
+  // IPv6 address" — at the end of a form somebody had just filled in. What arrives is
+  // rarely a bare address.
+  const ip = H.clientIp;
+  assert.equal(ip("1.2.3.4"), "1.2.3.4");
+  assert.equal(ip("1.2.3.4:56789"), "1.2.3.4", "Azure appends the source port");
+  assert.equal(ip("::ffff:127.0.0.1"), "127.0.0.1", "how Node reports an IPv4 socket");
+  assert.equal(ip("203.0.113.9, 70.41.3.18, 150.172.238.178"), "203.0.113.9", "the caller is first");
+  assert.equal(ip("  203.0.113.9  "), "203.0.113.9");
+  assert.equal(ip("[2001:db8::1]:443"), "2001:db8::1", "bracketed IPv6 with a port");
+  assert.equal(ip("2001:db8::1"), "2001:db8::1");
+  assert.equal(ip("::1"), "::1");
+
+  // Nothing usable gives nothing, rather than something Stripe will reject.
+  assert.equal(ip(""), "");
+  assert.equal(ip(null), "");
+  assert.equal(ip("unknown"), "");
+  assert.equal(ip("999.1.1.1"), "", "an octet over 255 is not an address");
+  assert.equal(ip("1.2.3"), "");
+});
+
+test("a submission carries a cleaned address, not the raw header", async () => {
+  const { stubStripe } = require("../src/lib/payouts");
+  const pay = stubStripe();
+  const repo = fresh();
+  await H.putParticipant({ repo, principal: user("u-ip"), body: { name: "Pat Person", email: "pat@example.com", age: 30, country: "United Kingdom" } });
+  await run(H.payoutSetup, { repo, principal: user("u-ip"), body: { returnUrl: "https://humainlabs.org/#/participant" }, pay });
+  const acct = (await repo.all("participants")).find((p) => p.userId === "u-ip").stripeAccountId;
+  pay.markUnfinished(acct);
+
+  const out = await run(H.payoutDetails, {
+    repo, principal: user("u-ip"), pay,
+    // Exactly what Azure sends, port and all.
+    ip: "51.140.1.2:50912, 10.0.0.1",
+    userAgent: "Mozilla/5.0",
+    body: { line1: "Flat 3", line2: "75 Rumbush Lane", city: "Solihull", postcode: "B90 1TJ", day: 23, month: 3, year: 1999, agreed: true, bankToken: "btok_test_2345" },
+  });
+  assert.equal(out.status, 200);
+  assert.equal(pay.detailsOf(acct).tos.ip, "51.140.1.2", "no port, no proxy chain");
 });
