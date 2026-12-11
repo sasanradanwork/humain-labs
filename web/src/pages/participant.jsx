@@ -436,6 +436,20 @@ function Payouts() {
   // Whether the details form is open on the page.
   const [form, setForm] = useState(false);
 
+  // Where payouts stand, read from the server. Without this the component has no state
+  // and renders nothing at all — which is not a visible error but a missing section,
+  // so it is worth a test of its own rather than trusting the next edit near it.
+  const look = async () => {
+    try {
+      setState(await backend.payouts());
+    } catch {
+      setState({ unavailable: true });
+    }
+  };
+  useEffect(() => {
+    look();
+  }, []);
+
   /**
    * Hand the details to Stripe.
    *
