@@ -4121,3 +4121,41 @@ test("source_transaction is on the request Stripe receives, not just in our argu
       assert.ok(!/source_transaction/.test(bodies[1]), "no empty field when there is no charge");
     });
 });
+
+test("a participant is told their money is clearing, not told to add funds with a test card", async () => {
+  // Stripe's words are usually worth passing on. Not these: "insufficient available
+  // funds... try adding funds using the 4000000000000077 test card" is addressed to
+  // whoever built the site, and a participant reading it learns nothing they can do.
+  const { stubBilling } = require("../src/lib/billing");
+  const bill = stubBilling();
+  const repo = fresh();
+  const pay = {
+    accountState: async () => ({ ready: true, submitted: true, needs: [] }),
+    sendReward: async () => {
+      const e = new Error("You have insufficient available funds in your Stripe account. Try adding funds directly to your available balance by creating Charges using the 4000000000000077 test card.");
+      e.status = 400;
+      throw e;
+    },
+  };
+  await verifiedProfile(repo, "u1");
+  await H.billingSetup({ repo, principal: user("u1"), bill });
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 1, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p1");
+  const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(study.id) })).json;
+  const who = (await repo.all("participants")).find((x) => x.userId === "p1");
+  await repo.upsert("participants", { ...who, stripeAccountId: "acct_x", payoutsReady: true });
+  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill });
+
+  const out = await run(H.payoutSweep, { repo, principal: user("p1"), pay, bill });
+  assert.equal(out.status, 409);
+  assert.match(out.json.error, /still clearing/i);
+  assert.match(out.json.error, /couple of working days/i);
+  assert.ok(!/test card|4000000000000077|Stripe account/i.test(out.json.error), "none of Stripe's advice to a developer");
+
+  // The money is untouched either way.
+  const book = await repo.where("ledger", "studyId", study.id);
+  assert.equal(book.filter((e) => e.kind === "paid").length, 0, "nothing was recorded as sent");
+});

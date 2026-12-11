@@ -3010,7 +3010,21 @@ async function payoutSweep({ repo, principal, pay, bill, now = Date.now() }) {
   // it did not happen, and "Withdrew £0.00 — on its way" is the worst possible answer,
   // because it says the money is coming when nothing was sent.
   if (pence === 0) {
-    const why = refused[0];
+    const why = refused[0] || "";
+    // Stripe's own words are usually the most useful thing to pass on, with one
+    // exception: "insufficient available funds" tells a participant nothing they can
+    // act on, and its advice is to add funds with a test card — which is addressed to
+    // whoever built the site, not to the person trying to get paid. Every transfer now
+    // names the charge that funded it, so this should not happen; when it does, it
+    // means the money for their place is still settling and no amount of trying again
+    // in the next minute will change that.
+    if (/insufficient (available )?funds/i.test(why)) {
+      throw new HttpError(
+        409,
+        "The money for your reward is still clearing at the bank, which usually takes a couple of working days from when the researcher paid. " +
+          "It's yours and it isn't going anywhere — try again in a day or two, or get in touch if it's still stuck after that."
+      );
+    }
     throw new HttpError(
       502,
       why
