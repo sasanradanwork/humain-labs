@@ -2060,6 +2060,7 @@ async function advanceApplication({ repo, principal, params, pay, bill, now = Da
         kind: "held", studyId: a.studyId, applicationId: a.id,
         reward: each, fee, at: new Date(now).toISOString(),
         paymentId: charge.id || "",
+        chargeId: charge.charge || "",
         note: "Place taken: the experiment has started.",
       });
     } else {
@@ -2915,12 +2916,27 @@ async function payoutSetup({ repo, principal, body, pay }) {
  * researcher's own request and their action must not fail over somebody else's
  * missing bank details.
  */
-async function payEarned(repo, pay, application, now = Date.now()) {
+async function payEarned(repo, pay, application, now = Date.now(), bill = null) {
   if (!pay) return { paid: false, why: "no-payouts" };
   const book = await repo.where("ledger", "studyId", application.studyId);
   const mine = book.filter((e) => e.applicationId === application.id);
   const owed = mine.reduce((n, e) => n + (e.kind === "released" ? e.reward : e.kind === "paid" ? -e.reward : 0), 0);
   if (owed <= 0) return { paid: false, why: "nothing-owed" };
+
+  // The charge that paid for this place, so the transfer can name its source and go
+  // through while that charge is still settling. Lines written before this was kept
+  // have the payment but not the charge, so it is looked up once and written back.
+  const held = mine.find((e) => e.kind === "held");
+  let source = (held && held.chargeId) || "";
+  if (!source && held && held.paymentId && bill && typeof bill.chargeFor === "function") {
+    try {
+      source = await bill.chargeFor({ paymentIntentId: held.paymentId });
+      if (source) await addEntry(repo, { ...held, chargeId: source });
+    } catch {
+      // Without it the transfer falls back to the available balance, which is how it
+      // behaved before. Not worth failing a withdrawal over.
+    }
+  }
 
   const who = await repo.get("participants", participantId(application.userId));
   if (!who || !who.stripeAccountId) return { paid: false, why: "no-account" };
@@ -2935,6 +2951,7 @@ async function payEarned(repo, pay, application, now = Date.now()) {
       ref: application.id,
       // Which account this is going to, so a new one after a reset is a new request.
       attempt: Number(who.payoutAttempt) || 0,
+      sourceTransaction: source,
       note: "HumAIn Labs study reward",
     });
     await addEntry(repo, {
@@ -2950,7 +2967,7 @@ async function payEarned(repo, pay, application, now = Date.now()) {
 }
 
 /** Anything earned but not yet sent, swept up now that an account may be ready. */
-async function payoutSweep({ repo, principal, pay, now = Date.now() }) {
+async function payoutSweep({ repo, principal, pay, bill, now = Date.now() }) {
   const me = await mustBeParticipant(repo, principal);
   if (!pay) throw new HttpError(503, PAYOUTS_OFF);
 
@@ -2976,7 +2993,7 @@ async function payoutSweep({ repo, principal, pay, now = Date.now() }) {
   let pence = 0;
   const refused = [];
   for (const a of mine) {
-    const out = await payEarned(repo, pay, a, now);
+    const out = await payEarned(repo, pay, a, now, bill);
     if (out.paid) {
       sent++;
       pence += out.pence;

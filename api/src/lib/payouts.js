@@ -436,7 +436,7 @@ function readyFrom(account) {
  * `ref` must be stable for this one payment — it is the idempotency key, so a retry
  * after a timeout settles onto the same transfer instead of making a second one.
  */
-async function sendReward({ key, accountId, pence, ref, note, attempt, http }) {
+async function sendReward({ key, accountId, pence, ref, note, attempt, sourceTransaction, http }) {
   const amount = Math.round(Number(pence) || 0);
   if (amount <= 0) throw new Error("A reward has to be worth something to send.");
   const form = new URLSearchParams({
@@ -446,6 +446,15 @@ async function sendReward({ key, accountId, pence, ref, note, attempt, http }) {
     "metadata[ref]": String(ref || ""),
   });
   if (note) form.set("description", String(note).slice(0, 200));
+  // Name the charge this money came from.
+  //
+  // A transfer defaults to drawing on the platform's available balance, and card money
+  // sits pending for about two days first — so a participant who finished today could
+  // not be paid today, and Stripe does not retry a transfer that failed. Tied to its
+  // charge, the request succeeds straight away and Stripe releases it when that charge
+  // settles. The person sees their withdrawal go through; the money moves on Stripe's
+  // clock either way.
+  if (sourceTransaction) form.set("source_transaction", String(sourceTransaction));
   // The key carries which payout account this is going to, not just which application
   // it is for.
   //

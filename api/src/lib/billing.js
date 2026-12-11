@@ -130,7 +130,28 @@ async function chargePlace({ key, customerId, paymentMethodId, pence, ref, note,
     "metadata[studyId]": String(studyId || ""),
   });
   const pi = await call(key, "/payment_intents", { form, idempotencyKey: `charge:${ref}`, http });
-  return { id: pi.id, pence: pi.amount, status: pi.status, at: new Date().toISOString() };
+  // The charge is a different object from the payment intent, and it is the charge a
+  // transfer has to name as its source. Unexpanded, latest_charge is the id itself.
+  return { id: pi.id, charge: chargeIdOf(pi), pence: pi.amount, status: pi.status, at: new Date().toISOString() };
+}
+
+/** The charge id on a payment intent, whichever shape the API version returns. */
+function chargeIdOf(pi) {
+  const latest = pi && pi.latest_charge;
+  if (typeof latest === "string") return latest;
+  if (latest && latest.id) return latest.id;
+  const first = pi && pi.charges && pi.charges.data && pi.charges.data[0];
+  return (first && first.id) || "";
+}
+
+/**
+ * The charge behind a payment we already made, for ledger lines written before the
+ * charge id was kept. Without it those places can only be paid once the money has
+ * settled, which is the very wait this is meant to remove.
+ */
+async function chargeFor({ key, paymentIntentId, http }) {
+  const pi = await call(key, `/payment_intents/${encodeURIComponent(paymentIntentId)}`, { method: "GET", http });
+  return chargeIdOf(pi);
 }
 
 /** Give the money back, when a place is released without being used. */
@@ -184,7 +205,10 @@ function stubBilling() {
         e.declineCode = "generic_decline";
         throw e;
       }
-      return { id: `pi_stub_${ref}`, pence: Math.round(pence), status: "succeeded", at: new Date().toISOString(), stub: true };
+      return { id: `pi_stub_${ref}`, charge: `ch_stub_${ref}`, pence: Math.round(pence), status: "succeeded", at: new Date().toISOString(), stub: true };
+    },
+    async chargeFor({ paymentIntentId }) {
+      return String(paymentIntentId || "").replace(/^pi_/, "ch_");
     },
     async refundPlace({ pence, ref }) {
       return { id: `re_stub_${ref}`, pence: Math.round(pence ?? 0), at: new Date().toISOString(), stub: true };
@@ -203,7 +227,8 @@ function billing({ key, http } = {}) {
     forgetCard: (a) => forgetCard({ ...a, key, http }),
     chargePlace: (a) => chargePlace({ ...a, key, http }),
     refundPlace: (a) => refundPlace({ ...a, key, http }),
+    chargeFor: (a) => chargeFor({ ...a, key, http }),
   };
 }
 
-module.exports = { billing, stubBilling, createPayer, startCard, cardState, forgetCard, chargePlace, refundPlace };
+module.exports = { billing, stubBilling, createPayer, startCard, cardState, forgetCard, chargePlace, refundPlace, chargeFor, chargeIdOf };

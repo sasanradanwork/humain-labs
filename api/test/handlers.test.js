@@ -4030,3 +4030,94 @@ test("the withdrawal carries the attempt the participant's account was opened un
   assert.equal(transfer.attempt, saved.payoutAttempt, "the transfer names the account it is going to");
   assert.ok(transfer.attempt >= 1, "and that has moved on since the reset");
 });
+
+test("a withdrawal names the charge that funded it, so it works before the money settles", async () => {
+  // The withdrawal failed with "You have insufficient available funds in your Stripe
+  // account". Card money sits in the pending balance for about two days before it is
+  // available, and a transfer draws on the available balance — so somebody who finished
+  // a study today could not be paid today. That is production behaviour, not a test-mode
+  // quirk. A transfer tied to its charge succeeds straight away and Stripe releases it
+  // when that charge settles.
+  const { stubStripe } = require("../src/lib/payouts");
+  const { stubBilling } = require("../src/lib/billing");
+  const pay = stubStripe();
+  const bill = stubBilling();
+  const sent = [];
+  const watched = { ...pay, sendReward: async (a) => { sent.push(a); return pay.sendReward(a); } };
+  const repo = fresh();
+  await verifiedProfile(repo, "u1");
+  await H.billingSetup({ repo, principal: user("u1"), bill });
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 1, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p1");
+  const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(study.id) })).json;
+  await run(H.payoutSetup, { repo, principal: user("p1"), body: { returnUrl: "https://humainlabs.org/#/participant" }, pay: watched });
+  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay: watched, bill });
+
+  // The charge is kept on the place when it is taken.
+  const held = (await repo.where("ledger", "studyId", study.id)).find((e) => e.kind === "held");
+  assert.ok(held.chargeId, "the place records the charge, not only the payment");
+  assert.notEqual(held.chargeId, held.paymentId, "a charge and a payment are different ids");
+
+  const out = await run(H.payoutSweep, { repo, principal: user("p1"), pay: watched, bill });
+  assert.equal(out.status, 200);
+  assert.equal(sent[sent.length - 1].sourceTransaction, held.chargeId, "the transfer names its source");
+});
+
+test("a place paid for before the charge was recorded is looked up, not left stranded", async () => {
+  // Otherwise every place taken before this change could only be withdrawn once the
+  // money had settled — the exact wait this removes.
+  const { stubStripe } = require("../src/lib/payouts");
+  const { stubBilling } = require("../src/lib/billing");
+  const pay = stubStripe();
+  const bill = stubBilling();
+  const sent = [];
+  const watched = { ...pay, sendReward: async (x) => { sent.push(x); return pay.sendReward(x); } };
+  const repo = fresh();
+  await verifiedProfile(repo, "u1");
+  await H.billingSetup({ repo, principal: user("u1"), bill });
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 1, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p1");
+  const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(study.id) })).json;
+  await run(H.payoutSetup, { repo, principal: user("p1"), body: { returnUrl: "https://humainlabs.org/#/participant" }, pay: watched });
+  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay: watched, bill });
+
+  // An older ledger line: the payment is there, the charge is not.
+  const book = await repo.where("ledger", "studyId", study.id);
+  const held = book.find((e) => e.kind === "held");
+  await repo.upsert("ledger", { ...held, chargeId: "" });
+
+  const out = await run(H.payoutSweep, { repo, principal: user("p1"), pay: watched, bill });
+  assert.equal(out.status, 200);
+  assert.ok(sent[sent.length - 1].sourceTransaction, "the charge was found from the payment");
+  // And written back, so it is looked up once rather than on every withdrawal.
+  const after = (await repo.where("ledger", "studyId", study.id)).find((e) => e.kind === "held");
+  assert.ok(after.chargeId, "and kept for next time");
+});
+
+test("source_transaction is on the request Stripe receives, not just in our arguments", () => {
+  // Asserting on what the stand-in was handed proves nothing about the form that goes
+  // out: removing the line that sets the field left every such test still passing.
+  const { payouts } = require("../src/lib/payouts");
+  const bodies = [];
+  const pay = payouts({
+    key: "sk_test_pretend",
+    http: async (_url, opts) => {
+      bodies.push(opts.body);
+      return { ok: true, status: 200, json: async () => ({ id: "tr_1", amount: 2000, created: 0 }) };
+    },
+  });
+  return pay
+    .sendReward({ accountId: "acct_1", pence: 2000, ref: "app-1", attempt: 0, sourceTransaction: "ch_123" })
+    .then(async () => {
+      assert.match(bodies[0], /source_transaction=ch_123/, "the charge has to reach Stripe");
+      // And without one, the field is absent rather than empty.
+      await pay.sendReward({ accountId: "acct_1", pence: 2000, ref: "app-2", attempt: 0 });
+      assert.ok(!/source_transaction/.test(bodies[1]), "no empty field when there is no charge");
+    });
+});

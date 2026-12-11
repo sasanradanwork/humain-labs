@@ -66,7 +66,7 @@ function feeBreakdown(participantsWanted, rewardEach) {
 const ENTRY_KINDS = ["held", "released", "returned", "paid"];
 
 /** One entry. Amounts are in pence, because that is what they are added in. */
-function entry({ kind, studyId, applicationId, reward, fee = 0, at, note = "", paymentId = "" }) {
+function entry({ kind, studyId, applicationId, reward, fee = 0, at, note = "", paymentId = "", chargeId = "" }) {
   if (!ENTRY_KINDS.includes(kind)) throw new Error(`Unknown ledger entry: ${kind}`);
   return {
     kind,
@@ -79,6 +79,14 @@ function entry({ kind, studyId, applicationId, reward, fee = 0, at, note = "", p
     // What this line was charged against or paid by at Stripe, so a figure in the
     // books can be traced to the money that actually moved.
     paymentId: String(paymentId || ""),
+    // The charge behind that payment, which is a different id from the payment itself.
+    //
+    // A transfer tied to its charge succeeds even while the charge is still settling;
+    // an untied one draws on the available balance and fails, and Stripe does not retry
+    // it. Card money sits pending for about two days, so without this a participant who
+    // finishes on Monday cannot be paid until Wednesday — in production as much as in
+    // testing. Keeping the id here is what lets the payout name its source later.
+    chargeId: String(chargeId || ""),
   };
 }
 
