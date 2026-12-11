@@ -11,6 +11,8 @@ const { newGroupId, newResearcherId } = require("./ids");
 const { scoreFor, yearsBack } = require("./ranking");
 const { lookup: lookupDoi, citationCounts } = require("./crossref");
 const { FIELDS, POSITIONS, COUNTRY_NAMES, DISCIPLINES, EVENT_TYPES } = require("./lists");
+// Stripe wants ISO ("GB"); the rest of the site stores the country as a person reads it.
+const { countryCode } = require("./payouts");
 // A short bio is a paragraph or two, not a CV.
 const BIO_WORDS = 300;
 const { harvardAuthors } = require("./harvard");
@@ -2659,7 +2661,88 @@ async function payoutState({ repo, principal, pay }) {
     needs: account.needs || [],
     owed: pounds(owed),
     available: !!pay,
+    // For the form on the page: the key its bank fields are tokenised with, and the
+    // name and country already on their record so neither is asked for twice.
+    publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || "",
+    name: me.name || "",
+    country: countryCode(me.country),
   });
+}
+
+/**
+ * Take a participant's payout details from this site's own form.
+ *
+ * This is the whole point of the accounts being created with no Stripe dashboard: the
+ * requirements collector is this platform, so the questions can be asked here and
+ * submitted, instead of sending somebody to a Stripe page part way through withdrawing
+ * their £20.
+ *
+ * What arrives: an address, a date of birth, their agreement to Stripe's recipient
+ * terms, and a token standing for their bank account. The sort code and account number
+ * are never in this request — the browser sends those to Stripe and passes on the
+ * token, exactly as the researcher's card does.
+ *
+ * The name is taken from the participant's own record rather than asked twice.
+ */
+async function payoutDetails({ repo, principal, body, pay, ip, userAgent, now = Date.now() }) {
+  const me = await mustBeParticipant(repo, principal);
+  if (!pay) throw new HttpError(503, PAYOUTS_OFF);
+  if (!me.stripeAccountId) throw new HttpError(409, "Start setting up payouts first.");
+  if (typeof pay.submitDetails !== "function") throw new HttpError(503, PAYOUTS_OFF);
+
+  const b = body || {};
+  const line1 = V.str(b.line1, "Address", { required: true, max: 200 });
+  const city = V.str(b.city, "Town or city", { required: true, max: 120 });
+  const postalCode = V.str(b.postcode, "Postcode", { required: true, max: 20 });
+  const line2 = V.str(b.line2, "Address line 2", { max: 200 });
+
+  const year = new Date(now).getUTCFullYear();
+  const day = V.int(b.day, "Day of birth", { min: 1, max: 31, required: true });
+  const month = V.int(b.month, "Month of birth", { min: 1, max: 12, required: true });
+  // Stripe refuses anyone under 13, and this site is for adults, so the message says
+  // the real rule rather than letting Stripe refuse it later in words nobody expects.
+  const born = V.int(b.year, "Year of birth", { min: year - 120, max: year - 18, required: true });
+
+  // Not a checkbox we can shrug at: Stripe needs a contract with the person it pays,
+  // and this is the record that one exists. Without agreement there is nothing to send.
+  if (b.agreed !== true) throw bad("Tick the box to accept Stripe's terms for being paid.");
+
+  const token = V.str(b.bankToken, "Bank details", { required: true, max: 200 });
+  // A token, never a number. If an account number arrives here something has gone wrong
+  // in the page and it must not be forwarded or logged.
+  if (!/^(btok|ba)_/.test(token)) throw bad("Your bank details didn't reach Stripe. Try entering them again.");
+
+  const names = splitWholeName(me.name);
+  try {
+    await pay.submitDetails({
+      accountId: me.stripeAccountId,
+      given: names.given,
+      surname: names.surname,
+      address: { line1, line2, city, postalCode, country: countryCode(me.country) },
+      dob: { day, month, year: born },
+      tos: { at: new Date(now).toISOString(), ip: ip || "", userAgent: userAgent || "" },
+    });
+    await pay.attachBankAccount({ accountId: me.stripeAccountId, token });
+  } catch (e) {
+    throw fromStripe(e, "Stripe wouldn't accept those payout details");
+  }
+
+  // Read back rather than assume: Stripe decides when an account can be paid, and the
+  // page should show what Stripe says, not what we hoped.
+  let state = { ready: false, needs: [] };
+  try {
+    state = await pay.accountState({ accountId: me.stripeAccountId });
+  } catch {
+    // Unreachable now does not mean unsaved. The details went in; the page can ask again.
+  }
+  await repo.upsert("participants", { ...me, payoutsReady: !!state.ready, payoutsCheckedAt: new Date(now).toISOString() });
+  return ok({ ready: !!state.ready, needs: state.needs || [] });
+}
+
+/** First word is the given name, the rest the surname. Stripe wants them apart. */
+function splitWholeName(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  return { given: parts[0] || "", surname: parts.slice(1).join(" ") || parts[0] || "" };
 }
 
 /**
@@ -2962,7 +3045,7 @@ module.exports = {
   // Exported so the projection can be tested directly: what must never leave the server
   // is worth a test that does not depend on routing.
   publicResearcher, PUBLIC_RESEARCHER_FIELDS,
-  stripeEvent, payoutsReadyFrom, returnPlace, claimPlace, contactTo, payoutSession,
+  stripeEvent, payoutsReadyFrom, returnPlace, claimPlace, contactTo, payoutSession, payoutDetails, splitWholeName,
   contactSend, studyForecast, studyMoneyView, dismissNotification, notificationsFor,
   billingState, billingSetup, billingConfirm, billingForget, exportMyData,
   payoutState, payoutSetup, payoutSweep, payoutReset, payEarned,

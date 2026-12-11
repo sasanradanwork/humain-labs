@@ -2781,7 +2781,8 @@ header .who-name{border-radius:12px}
 .bell-x:disabled{cursor:default;opacity:.5}
 @media (hover:none){.bell-x{opacity:1}}
 @media (prefers-reduced-motion:reduce){.bell-x{transition:none}}
-.pay-fields{margin:14px 0 4px;min-height:80px}
+.pay-fields{margin:14px 0 4px;min-height:80px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.pay-fields > *{min-width:0}
 /* A quiet way out of a payout account that cannot be finished: present when it is
    needed, never competing with the button people actually came for. */
 .btn-link{background:none;border:0;padding:4px 2px;color:var(--ink-soft);text-decoration:underline;cursor:pointer;font:inherit}
@@ -2808,4 +2809,23 @@ header .who-name{border-radius:12px}
   gap: 14px;
   align-items: center;
   flex-wrap: wrap;
+}
+
+/* The box the payout details are asked in. Fields sit two or three to a row on a
+   desktop and stack on a phone, where most participants will be. */
+.pay-agree {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 14px;
+  font-size: 0.92rem;
+}
+.pay-agree input {
+  margin-top: 3px;
+  flex: 0 0 auto;
+}
+.pay-embed .err {
+  margin-top: 12px;
+  color: var(--danger, #b3261e);
+  font-size: 0.92rem;
 }

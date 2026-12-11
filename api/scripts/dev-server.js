@@ -90,6 +90,7 @@ const routes = [
   ["GET", /^payouts$/, H.payoutState],
   ["POST", /^payouts\/setup$/, H.payoutSetup],
   ["POST", /^payouts\/session$/, H.payoutSession],
+  ["POST", /^payouts\/details$/, H.payoutDetails],
   ["POST", /^payouts\/sweep$/, H.payoutSweep],
   ["DELETE", /^payouts\/account$/, H.payoutReset],
   ["POST", /^notifications\/([^/]+)\/seen$/, H.dismissNotification, ["id"]],
@@ -132,7 +133,7 @@ http.createServer(async (req, res) => {
       let body = null;
       if (m === "POST" || m === "PUT") { let raw = ""; for await (const ch of req) raw += ch; try { body = JSON.parse(raw || "null"); } catch { return send(res, 400, { error: "The request body must be JSON." }); } }
       try { let who = principal(req); let spent = deadSession({ cookie: req.headers.cookie || "" }, who); if (who && !(await sessionIsLive(repo, who))) { who = null; spent = true; }
-        const r = await fn({ repo, principal: who, params: { id: hit[1] && decodeURIComponent(hit[1]) }, query: url.searchParams.get("q"), body, ...(devCrossref ? { crossref: devCrossref } : {}), ...(devRor ? { http: devRor } : {}), pay: devPay, bill: devBill, ip: req.socket && req.socket.remoteAddress }); return send(res, r.status, r.json, "application/json", r.cookie || (spent ? sessionCookie("") : null)); }
+        const r = await fn({ repo, principal: who, params: { id: hit[1] && decodeURIComponent(hit[1]) }, query: url.searchParams.get("q"), body, ...(devCrossref ? { crossref: devCrossref } : {}), ...(devRor ? { http: devRor } : {}), pay: devPay, bill: devBill, ip: req.socket && req.socket.remoteAddress, userAgent: req.headers["user-agent"] || "" }); return send(res, r.status, r.json, "application/json", r.cookie || (spent ? sessionCookie("") : null)); }
       catch (e) { if (e instanceof HttpError) return send(res, e.status, { error: e.message }); console.error(e); return send(res, 500, { error: "Server error" }); }
     }
     return send(res, 404, { error: "Not found" });

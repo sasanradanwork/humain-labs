@@ -69,6 +69,18 @@ const V2_ACCOUNT_FIELDS = [
   "defaults.profile.business_url",
   "defaults.profile.doing_business_as",
   "defaults.profile.product_description",
+  "identity.individual.address.line1",
+  "identity.individual.address.line2",
+  "identity.individual.address.city",
+  "identity.individual.address.state",
+  "identity.individual.address.postal_code",
+  "identity.individual.address.country",
+  "identity.individual.date_of_birth.day",
+  "identity.individual.date_of_birth.month",
+  "identity.individual.date_of_birth.year",
+  "identity.attestations.terms_of_service.account.date",
+  "identity.attestations.terms_of_service.account.ip",
+  "identity.attestations.terms_of_service.account.user_agent",
   "defaults.responsibilities.fees_collector",
   "defaults.responsibilities.losses_collector",
   "configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested",
@@ -186,9 +198,20 @@ async function createRecipient({ key, email, name, country, userId, siteUrl, att
       entity_type: "individual",
       ...(person ? { individual: person } : {}),
     },
-    // The Express dashboard: Stripe hosts the screens where somebody checks their own
-    // payouts, so this site never holds anyone's bank details.
-    dashboard: "express",
+    // No Stripe dashboard, which is what decides who collects the requirements.
+    //
+    // `requirements_collector` is derived, not set: asking for it directly is rejected
+    // as an unknown field. With a dashboard of "express" it comes back as "stripe",
+    // and while it says that, Stripe insists on collecting the details on its own form
+    // — hosted or embedded — and refuses both a bank-account token and accepting its
+    // terms on somebody's behalf. With no dashboard it comes back "application", and
+    // the platform may submit all of it by API. Confirmed against a real account
+    // before this was written.
+    //
+    // The cost is real and is the reason this is not the default: HumAIn Labs now owns
+    // the duty to collect that information properly and to show people the Stripe
+    // recipient agreement. In exchange a participant never leaves the site.
+    dashboard: "none",
     defaults: {
       // Who the account trades as, answered on the participant's behalf.
       //
@@ -273,8 +296,86 @@ async function accountSession({ key, accountId, http }) {
     account: String(accountId || ""),
     "components[account_onboarding][enabled]": "true",
   });
-  const s = await call(key, "/account_sessions", { form, http });
+  const s = await call(key, "/v1/account_sessions", { form, http });
   return { clientSecret: s.client_secret, expiresAt: s.expires_at || 0 };
+}
+
+/**
+ * Everything Stripe asks of a person, sent from here instead of asked on a Stripe page.
+ *
+ * Exactly the fields the account's own requirements list named, and no others: given
+ * name, surname, address, date of birth, and their acceptance of Stripe's recipient
+ * agreement. The guard above checks the body against the documented field list, because
+ * v2 rejects an unknown field outright and that failure cannot be seen from here.
+ *
+ * The agreement is the part that is easy to treat as a formality and is not. Stripe has
+ * to have a contract with the person it pays, so the date and the IP address recorded
+ * here are evidence that a specific human agreed at a specific moment. They are passed
+ * through from the request rather than invented.
+ */
+async function submitDetails({ key, accountId, given, surname, address, dob, tos, http }) {
+  const individual = {};
+  if (given) individual.given_name = String(given);
+  if (surname) individual.surname = String(surname);
+  if (address) {
+    individual.address = {
+      line1: String(address.line1 || ""),
+      ...(address.line2 ? { line2: String(address.line2) } : {}),
+      city: String(address.city || ""),
+      postal_code: String(address.postalCode || ""),
+      ...(address.state ? { state: String(address.state) } : {}),
+      ...(address.country ? { country: String(address.country) } : {}),
+    };
+  }
+  if (dob) {
+    individual.date_of_birth = {
+      day: Number(dob.day),
+      month: Number(dob.month),
+      year: Number(dob.year),
+    };
+  }
+
+  const identity = { entity_type: "individual" };
+  if (Object.keys(individual).length) identity.individual = individual;
+  if (tos && tos.at) {
+    identity.attestations = {
+      terms_of_service: {
+        account: {
+          date: String(tos.at),
+          ...(tos.ip ? { ip: String(tos.ip) } : {}),
+          ...(tos.userAgent ? { user_agent: String(tos.userAgent) } : {}),
+        },
+      },
+    };
+  }
+
+  const body = { identity, include: ["identity", "requirements", "configuration.recipient"] };
+  const bad = unknownFields(fieldPaths(body).filter((p) => p !== "include"));
+  if (bad.length) throw new Error(`Not sending fields Stripe has not been checked against: ${bad.join(", ")}`);
+
+  const a = await call(key, `/v2/core/accounts/${encodeURIComponent(accountId)}`, { json: body, http });
+  return { id: a.id, needs: needsFrom(a), ready: readyFrom(a) };
+}
+
+/**
+ * Point the account at a bank account, using a token the browser made.
+ *
+ * The sort code and account number go from the person's browser straight to Stripe,
+ * which hands back a token; this site only ever sees the token. That is the same
+ * arrangement as the researcher's card, and the reason the form can live on our page
+ * without this platform holding anybody's bank details.
+ *
+ * External accounts stayed on v1: the v2 accounts API does not carry them, and Stripe's
+ * guidance is to use the v1 endpoint for accounts of either version.
+ */
+async function attachBankAccount({ key, accountId, token, http }) {
+  const form = new URLSearchParams({ external_account: String(token || "") });
+  const b = await call(key, `/v1/accounts/${encodeURIComponent(accountId)}/external_accounts`, {
+    form,
+    http,
+    idempotencyKey: `ext:${accountId}:${token}`,
+  });
+  return { id: b.id, bank: b.bank_name || "", last4: b.last4 || "" };
 }
 
 /** Where an account has got to. Asked after onboarding, and on account.updated. */
@@ -291,22 +392,42 @@ async function accountState({ key, accountId, http }) {
     method: "GET",
     http,
   });
-  // v2 states readiness as the status of the one capability that matters here, rather
-  // than a payouts_enabled flag on the account.
   const cap = a?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers;
-  const entries = (a.requirements && a.requirements.entries) || [];
-  const outstanding = entries
-    .filter((e) => !e.awaiting_action_from || e.awaiting_action_from === "account")
-    .map((e) => (e.description || e.field || "").toString())
-    .filter(Boolean);
+  const needs = needsFrom(a);
   return {
     id: a.id,
     entityType: a?.identity?.entity_type || "",
-    ready: cap ? cap.status === "active" : false,
-    submitted: outstanding.length === 0,
-    needs: outstanding,
+    ready: readyFrom(a),
+    submitted: needs.length === 0,
+    needs,
     disabled: cap && cap.status === "restricted" ? "restricted" : null,
   };
+}
+
+/**
+ * What Stripe is still waiting for, as field paths.
+ *
+ * The filter used to accept only `awaiting_action_from: "account"`, and real accounts
+ * say `"user"`. So every outstanding requirement was dropped and the account read as
+ * having nothing left to do while Stripe was waiting on ten fields — a wrong answer
+ * that looked like a confident one. Anything the platform itself has to answer is left
+ * out, because it is not something to put in front of a participant.
+ */
+function needsFrom(account) {
+  const entries = (account?.requirements && account.requirements.entries) || [];
+  return entries
+    .filter((e) => e.awaiting_action_from !== "stripe")
+    .map((e) => String(e.description || e.field || ""))
+    .filter(Boolean);
+}
+
+/**
+ * Whether money can actually be sent. v2 states this as the status of the one
+ * capability that matters here, rather than a payouts_enabled flag on the account.
+ */
+function readyFrom(account) {
+  const cap = account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers;
+  return cap ? cap.status === "active" : false;
 }
 
 /**
@@ -348,7 +469,8 @@ function stubStripe() {
       return { id, ready: false, needs: ["external_account"], stub: true };
     },
     async onboardingLink({ accountId }) {
-      // Returning to this link is what stands in for finishing onboarding.
+      // Returning to this link is what stands in for finishing onboarding. Kept for
+      // the fallback path; the form on the page goes through submitDetails instead.
       const a = accounts.get(accountId);
       if (a) {
         a.submitted = true;
@@ -365,6 +487,36 @@ function stubStripe() {
     // No Stripe to talk to, so the page falls back to its own simple panel.
     async accountSession() {
       return { clientSecret: "", expiresAt: 0, stub: true };
+    },
+    // The stand-in records what it was given, so a test can assert what was submitted
+    // rather than only that something was.
+    async submitDetails({ accountId, given, surname, address, dob, tos }) {
+      const a = accounts.get(accountId);
+      if (a) {
+        a.details = { given, surname, address, dob, tos };
+        a.submitted = true;
+        if (a.bank) a.ready = true;
+      }
+      return { id: accountId, needs: a && a.bank ? [] : ["external_account"], ready: !!(a && a.bank) };
+    },
+    async attachBankAccount({ accountId, token }) {
+      const a = accounts.get(accountId);
+      if (!String(token || "").startsWith("btok_")) {
+        const err = new Error("That doesn't look like a bank account.");
+        err.status = 400;
+        throw err;
+      }
+      if (a) {
+        a.bank = { id: "ba_stub", last4: String(token).slice(-4) };
+        if (a.details) a.ready = true;
+      }
+      return { id: "ba_stub", bank: "Stub Bank", last4: String(token).slice(-4) };
+    },
+    detailsOf(accountId) {
+      return (accounts.get(accountId) || {}).details || null;
+    },
+    bankOf(accountId) {
+      return (accounts.get(accountId) || {}).bank || null;
     },
     async updateProfile({ accountId, siteUrl }) {
       const a = accounts.get(accountId);
@@ -401,7 +553,9 @@ function payouts({ key, http } = {}) {
     sendReward: (a) => sendReward({ ...a, key, http }),
     updateProfile: (a) => updateProfile({ ...a, key, http }),
     accountSession: (a) => accountSession({ ...a, key, http }),
+    submitDetails: (a) => submitDetails({ ...a, key, http }),
+    attachBankAccount: (a) => attachBankAccount({ ...a, key, http }),
   };
 }
 
-module.exports = { payouts, stubStripe, countryCode, createRecipient, onboardingLink, accountState, sendReward, updateProfile, accountSession, profileFor, V2_ACCOUNT_FIELDS, fieldPaths, unknownFields };
+module.exports = { payouts, stubStripe, countryCode, createRecipient, onboardingLink, accountState, sendReward, updateProfile, accountSession, submitDetails, attachBankAccount, needsFrom, readyFrom, profileFor, V2_ACCOUNT_FIELDS, fieldPaths, unknownFields };

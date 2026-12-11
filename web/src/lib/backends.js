@@ -210,7 +210,7 @@ function docBackend(store, kind) {
       for (const a of S.applications.filter((a) => a.userId === me.userId))
         for (const e of S.ledger.filter((e) => e.applicationId === a.id))
           owed += e.kind === "released" ? e.reward : e.kind === "paid" ? -e.reward : 0;
-      return { hasAccount: !!me.stripeAccountId, ready: !!me.payoutsReady, submitted: !!me.stripeAccountId, needs: [], owed: owed / 100, available: true, preview: true };
+      return { hasAccount: !!me.stripeAccountId, ready: !!me.payoutsReady, submitted: !!me.stripeAccountId, needs: [], owed: owed / 100, available: true, preview: true, publishableKey: "", name: me.name || "", country: "GB" };
     },
     async setupPayouts() {
       const me = myParticipant();
@@ -221,6 +221,15 @@ function docBackend(store, kind) {
     // The preview has no Stripe to embed, so the page keeps its own panel.
     async payoutSession() {
       return { clientSecret: "", embedded: false, preview: true };
+    },
+    // No Stripe in the preview, so saying it worked is the honest answer: there is
+    // nothing to submit to and nothing is really being paid.
+    async savePayoutDetails() {
+      const me = myParticipant();
+      if (!me) throw new UserError("Set up your participant details before arranging payouts.");
+      await store.put("participants", { ...me, payoutsReady: true });
+      await self.after();
+      return { ready: true, needs: [], preview: true };
     },
     async resetPayouts() {
       const me = myParticipant();
@@ -1211,6 +1220,11 @@ function azureBackend() {
     // cannot be reused, so there is nothing worth caching here.
     async payoutSession() {
       return api("POST", "payouts/session");
+    },
+    async savePayoutDetails(details) {
+      const r = await api("POST", "payouts/details", details);
+      await self.after();
+      return r;
     },
     async resetPayouts() {
       const r = await api("DELETE", "payouts/account");

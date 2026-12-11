@@ -3140,7 +3140,11 @@ test("payout accounts are opened against the Accounts v2 API", async () => {
   assert.equal(mk.headers["Content-Type"], "application/json");
   assert.ok(mk.headers["Stripe-Version"], "v2 requires the API version to be named");
   const body = JSON.parse(mk.body);
-  assert.equal(body.dashboard, "express");
+  // No dashboard, which is what makes requirements_collector come back as
+  // "application" and lets the details be submitted from this site instead of on a
+  // Stripe page. With "express" Stripe collects them and refuses both a bank token and
+  // accepting its terms for somebody.
+  assert.equal(body.dashboard, "none");
   assert.equal(body.defaults.responsibilities.fees_collector, "application");
   assert.equal(body.defaults.responsibilities.losses_collector, "application");
   assert.equal(body.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
@@ -3809,7 +3813,112 @@ test("every call the handlers make on the payout service exists on the real one"
   }
   // And anything the stub answers must be answerable for real, or a test proves nothing.
   for (const name of Object.keys(stub)) {
-    if (typeof stub[name] !== "function" || name === "profileOf" || name === "markUnfinished") continue;
+    // Inspection helpers exist only so tests can look inside the stand-in.
+    if (typeof stub[name] !== "function") continue;
+    if (["profileOf", "markUnfinished", "detailsOf", "bankOf"].includes(name)) continue;
     assert.equal(typeof real[name], "function", `only the stub has ${name}`);
+  }
+});
+
+test("a participant gives their payout details on this site, and never a bank number to us", async () => {
+  // The whole reason the accounts carry no Stripe dashboard: the requirements collector
+  // is this platform, so the questions can be asked here. Confirmed against a real
+  // account — with a dashboard of "express" it comes back "stripe" and Stripe refuses
+  // both a bank token and accepting its terms for somebody.
+  const { stubStripe } = require("../src/lib/payouts");
+  const pay = stubStripe();
+  const repo = fresh();
+  await H.putParticipant({ repo, principal: user("u-pd"), body: { name: "Sasan Radan", email: "sr@example.com", age: 30, country: "United Kingdom" } });
+  const setup = () => run(H.payoutSetup, { repo, principal: user("u-pd"), body: { returnUrl: "https://humainlabs.org/#/participant" }, pay });
+  await setup();
+  const acct = (await repo.all("participants")).find((p) => p.userId === "u-pd").stripeAccountId;
+  pay.markUnfinished(acct);
+
+  const details = (over = {}) =>
+    run(H.payoutDetails, {
+      repo, principal: user("u-pd"), pay, ip: "203.0.113.9", userAgent: "Mozilla/5.0",
+      body: { line1: "1 High Street", city: "Coventry", postcode: "CV3 5GH", day: 4, month: 7, year: 1996, agreed: true, bankToken: "btok_test_1234", ...over },
+    });
+
+  // Everything Stripe's own requirements list named is required here too.
+  assert.equal((await details({ line1: "" })).status, 400);
+  assert.equal((await details({ postcode: "" })).status, 400);
+  assert.equal((await details({ month: 13 })).status, 400);
+  assert.equal((await details({ year: 2020 })).status, 400, "this site is for adults");
+  // Agreement is not a formality: Stripe needs a contract with the person it pays.
+  const noTick = await details({ agreed: false });
+  assert.equal(noTick.status, 400);
+  assert.match(noTick.json.error, /accept Stripe's terms/i);
+  // And an account number arriving here would mean the page sent the wrong thing.
+  const raw = await details({ bankToken: "40308312345678" });
+  assert.equal(raw.status, 400);
+  assert.match(raw.json.error, /didn't reach Stripe/i);
+  assert.equal(pay.detailsOf(acct), null, "nothing is submitted until it all passes");
+
+  const done = await details();
+  assert.equal(done.status, 200);
+
+  // What was sent to Stripe: the fields it asked for, the name off their own record.
+  const sent = pay.detailsOf(acct);
+  assert.equal(sent.given, "Sasan");
+  assert.equal(sent.surname, "Radan");
+  assert.deepEqual(sent.dob, { day: 4, month: 7, year: 1996 });
+  assert.equal(sent.address.line1, "1 High Street");
+  assert.equal(sent.address.postalCode, "CV3 5GH");
+  assert.equal(sent.address.country, "GB", "the country goes as ISO, not as a person reads it");
+  // The agreement carries who agreed and when, because that is what it is evidence of.
+  assert.ok(sent.tos.at, "a timestamp");
+  assert.equal(sent.tos.ip, "203.0.113.9");
+  assert.equal(sent.tos.userAgent, "Mozilla/5.0");
+
+  // The bank account arrives as a token and is attached to the account.
+  assert.equal(pay.bankOf(acct).last4, "1234");
+
+  // And the account is now payable, read back from Stripe rather than assumed.
+  assert.equal(done.json.ready, true);
+  assert.equal((await repo.all("participants")).find((p) => p.userId === "u-pd").payoutsReady, true);
+});
+
+test("the details sent to Stripe use only field names it documents", async () => {
+  // Same tripwire as the account create: v2 rejects an unknown field and fails the
+  // whole call, and that cannot be seen from here.
+  const { payouts } = require("../src/lib/payouts");
+  const sent = [];
+  const pay = payouts({
+    key: "sk_test_pretend",
+    http: async (url, opts) => {
+      sent.push({ url, body: opts.body });
+      return { ok: true, status: 200, json: async () => ({ id: "acct_1" }) };
+    },
+  });
+  await pay.submitDetails({
+    accountId: "acct_1",
+    given: "Sasan", surname: "Radan",
+    address: { line1: "1 High Street", city: "Coventry", postalCode: "CV3 5GH", country: "GB" },
+    dob: { day: 4, month: 7, year: 1996 },
+    tos: { at: "2026-12-10T23:00:00.000Z", ip: "203.0.113.9", userAgent: "Mozilla/5.0" },
+  });
+  const body = JSON.parse(sent[0].body);
+  const { fieldPaths, unknownFields } = require("../src/lib/payouts");
+  assert.deepEqual(unknownFields(fieldPaths(body).filter((p) => p !== "include")), []);
+  assert.equal(body.identity.entity_type, "individual");
+  assert.equal(body.identity.attestations.terms_of_service.account.ip, "203.0.113.9");
+
+  // The bank account goes to the v1 endpoint, because v2 does not carry external
+  // accounts, and as a token rather than a number.
+  await pay.attachBankAccount({ accountId: "acct_1", token: "btok_x" });
+  assert.match(sent[1].url, /\/v1\/accounts\/acct_1\/external_accounts$/);
+  assert.match(sent[1].body, /external_account=btok_x/);
+});
+
+test("every Stripe path in the payouts file names its API version", () => {
+  // payouts.js talks to both v1 and v2, so unlike billing.js its base URL carries no
+  // version and each path must supply one. Two paths were written without it and would
+  // have 404'd in production only — the sandbox cannot reach api.stripe.com to find out.
+  const src = fs.readFileSync(path.join(__dirname, "../src/lib/payouts.js"), "utf8");
+  const paths = [...src.matchAll(/call\([^,]+,\s*[`"]([^`"]+)[`"]/g)].map((m) => m[1]);
+  assert.ok(paths.length >= 6, `found the calls to check, got ${paths.length}`);
+  for (const p of paths) {
+    assert.match(p, /^\/v[12]\//, `${p} does not name an API version`);
   }
 });

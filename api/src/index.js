@@ -57,7 +57,7 @@ function route(name, methods, path, handler) {
           principal = null;
           spent = true;
         }
-        const res = await handler({ repo, principal, params: request.params, query: request.query.get("q"), body, mailer: getMailer(), pay: getPay(), bill: getBill(), ip });
+        const res = await handler({ repo, principal, params: request.params, query: request.query.get("q"), body, mailer: getMailer(), pay: getPay(), bill: getBill(), ip, userAgent: request.headers.get("user-agent") || "" });
         // One cookie at most: the one a handler set, or the clearing of a session this
         // server has stopped honouring. Leaving a dead cookie in place would have the
         // browser send it on every request for a month, each time to be ignored.
@@ -96,6 +96,7 @@ route("studyMoney", ["GET"], "studies/{id}/money", H.studyMoneyView);
 route("payouts", ["GET"], "payouts", H.payoutState);
 route("payoutsSetup", ["POST"], "payouts/setup", H.payoutSetup);
 route("payoutsSession", ["POST"], "payouts/session", H.payoutSession);
+route("payoutsDetails", ["POST"], "payouts/details", H.payoutDetails);
 route("payoutsSweep", ["POST"], "payouts/sweep", H.payoutSweep);
 route("payoutsReset", ["DELETE"], "payouts/account", H.payoutReset);
 route("dismissNotification", ["POST"], "notifications/{id}/seen", H.dismissNotification);

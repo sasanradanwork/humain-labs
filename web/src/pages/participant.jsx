@@ -1,5 +1,5 @@
 // Participant details: set up once after registering, then used for every application.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ChoiceField, CountryField, MultiPick } from "../components/fields.jsx";
 import { EDUCATION, EMPLOYMENT, LANGUAGES, SEX } from "../lib/eligibility.js";
 import { ChangePassword } from "../components/account.jsx";
@@ -8,7 +8,7 @@ import { plural } from "../lib/util.js";
 import { gbp } from "../lib/money.js";
 import { Field, Form, SubmitButton, navigate, useUI } from "../lib/ui.jsx";
 import { IdCheckPanel } from "../components/idcheck.jsx";
-import { loadConnect } from "../lib/connectjs.js";
+import { loadStripe } from "../lib/stripejs.js";
 
 // Applying is locked until the email on the details has been confirmed with a code.
 const emailConfirmed = (p) => !!p && p.emailVerified?.email === p.email;
@@ -317,76 +317,159 @@ function ParticipantExport() {
   );
 }
 
+/**
+ * What Stripe needs to know before it can pay somebody, asked on this page.
+ *
+ * Every field here is one Stripe's own requirements list named for the account, and
+ * nothing more: an address, a date of birth, a bank account, and agreement to its
+ * recipient terms. Fewer questions is not an option — this is the floor for sending a
+ * person money — but asking them here rather than on somebody else's site is.
+ *
+ * The bank fields are the sensitive ones and they never reach this site: on submit the
+ * browser sends them to Stripe and keeps only the token it gets back.
+ */
+function PayoutForm({ onSave, onDone, country, name }) {
+  const { toast } = useUI();
+  const [busy, setBusy] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const [err, setErr] = useState("");
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const fields = Object.fromEntries([...f.entries()].map(([k, v]) => [k, String(v).trim()]));
+    if (!agreed) return void setErr("Tick the box to accept Stripe's terms for being paid.");
+    setErr("");
+    setBusy(true);
+    try {
+      const out = await onSave({ ...fields, agreed: true, country, holder: fields.holder || name });
+      if (out && out.ready) {
+        toast("Payout details saved. You can withdraw whenever you like.");
+      } else {
+        // Stripe sometimes wants one more thing, and saying so beats a page that looks
+        // finished and then refuses to pay.
+        toast("Details saved. Stripe is still checking them — try withdrawing shortly.");
+      }
+      onDone();
+    } catch (e2) {
+      setErr(e2.message || "Those details weren't accepted.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="pay-embed" onSubmit={submit}>
+      <p className="hint">
+        Stripe pays you, so it has to know who it is paying. Your bank details go straight to Stripe and are never
+        stored here.
+      </p>
+
+      <div className="pay-fields">
+        <Field label="Name on the account">
+          <input name="holder" defaultValue={name || ""} autoComplete="name" required maxLength={120} />
+        </Field>
+        <Field label="Sort code">
+          <input name="sortCode" inputMode="numeric" placeholder="00-00-00" required maxLength={8} />
+        </Field>
+        <Field label="Account number">
+          <input name="accountNumber" inputMode="numeric" placeholder="12345678" required maxLength={10} />
+        </Field>
+      </div>
+
+      <div className="pay-fields">
+        <Field label="Address">
+          <input name="line1" autoComplete="address-line1" required maxLength={200} />
+        </Field>
+        <Field label="Address line 2 (optional)">
+          <input name="line2" autoComplete="address-line2" maxLength={200} />
+        </Field>
+        <Field label="Town or city">
+          <input name="city" autoComplete="address-level2" required maxLength={120} />
+        </Field>
+        <Field label="Postcode">
+          <input name="postcode" autoComplete="postal-code" required maxLength={20} />
+        </Field>
+      </div>
+
+      <div className="pay-fields">
+        <Field label="Day of birth">
+          <input name="day" inputMode="numeric" placeholder="4" required maxLength={2} />
+        </Field>
+        <Field label="Month of birth">
+          <input name="month" inputMode="numeric" placeholder="7" required maxLength={2} />
+        </Field>
+        <Field label="Year of birth">
+          <input name="year" inputMode="numeric" placeholder="1996" required maxLength={4} />
+        </Field>
+      </div>
+
+      <label className="pay-agree">
+        <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+        <span>
+          I agree to the{" "}
+          <a href="https://stripe.com/legal/connect-account" target="_blank" rel="noreferrer noopener">
+            Stripe recipient agreement
+          </a>
+          .
+        </span>
+      </label>
+
+      {err && <p className="err">{err}</p>}
+
+      <div className="pay-do">
+        <button type="submit" className="btn btn-solid" disabled={busy}>
+          {busy ? "Saving…" : "Save payout details"}
+        </button>
+        <button type="button" className="btn-link small" disabled={busy} onClick={onDone}>
+          Finish this later
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function Payouts() {
   const { backend, toast } = useUI();
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
-  // The hosted form's address, kept only so there is somewhere to go if the form
-  // cannot be shown here.
-  const [hosted, setHosted] = useState("");
-  const [inPage, setInPage] = useState(false);
-  const mount = useRef(null);
+  // Whether the details form is open on the page.
+  const [form, setForm] = useState(false);
 
   /**
-   * Show Stripe's own onboarding form inside this page.
+   * Hand the details to Stripe.
    *
-   * True if it is up. False means it could not be — no key, an older deployment, a
-   * blocked script — and the caller falls back to the hosted form rather than leaving
-   * somebody looking at an empty box. The questions are the same either way; this only
-   * decides whether answering them happens here or on a Stripe address.
+   * The sort code and account number go from this browser straight to Stripe, which
+   * returns a token; the page sends the token. So the form can live here without this
+   * site ever holding anybody's bank details — the same arrangement as the researcher's
+   * card, and the reason Stripe allows it at all.
    */
-  const openInPage = async () => {
-    if (typeof backend.payoutSession !== "function") return false;
-    let first;
-    try {
-      first = await backend.payoutSession();
-    } catch {
-      return false;
-    }
-    if (!first || !first.embedded || !first.clientSecret || !first.publishableKey) return false;
-    try {
-      const connect = await loadConnect({
-        publishableKey: first.publishableKey,
-        // Stripe asks again when a session expires, so each call fetches a new one.
-        // The first is already in hand, so it is spent before asking for another.
-        fetchSecret: (() => {
-          let used = false;
-          return async () => {
-            if (!used) {
-              used = true;
-              return first.clientSecret;
-            }
-            return (await backend.payoutSession()).clientSecret;
-          };
-        })(),
-      });
-      const form = connect.create("account-onboarding");
-      // Stripe tells us when they close the form; that is the moment to re-read where
-      // the account stands, so the panel shows Withdraw rather than Set up.
-      if (typeof form.setOnExit === "function") form.setOnExit(() => { setInPage(false); look(); });
-      setInPage(true);
-      // After the state change, so the container exists to mount into.
-      requestAnimationFrame(() => {
-        if (mount.current) {
-          mount.current.replaceChildren(form);
-        }
-      });
-      return true;
-    } catch {
-      return false;
-    }
+  const save = async (fields) => {
+    const key = state.publishableKey || "";
+    if (!key) throw new Error("Card payments aren't switched on for this site yet.");
+    const stripe = await loadStripe(key);
+    const token = await stripe.createToken("bank_account", {
+      country: fields.country || "GB",
+      currency: "gbp",
+      account_holder_name: fields.holder,
+      account_holder_type: "individual",
+      // Stripe calls a sort code a routing number: one field, named per country.
+      routing_number: fields.sortCode,
+      account_number: fields.accountNumber,
+    });
+    if (token.error) throw new Error(token.error.message || "Those bank details weren't accepted.");
+    return backend.savePayoutDetails({
+      line1: fields.line1,
+      line2: fields.line2,
+      city: fields.city,
+      postcode: fields.postcode,
+      day: Number(fields.day),
+      month: Number(fields.month),
+      year: Number(fields.year),
+      agreed: fields.agreed === true,
+      bankToken: token.token.id,
+    });
   };
-
-  const look = async () => {
-    try {
-      setState(await backend.payouts());
-    } catch {
-      setState({ unavailable: true });
-    }
-  };
-  useEffect(() => {
-    look();
-  }, []);
 
   if (!state) return null;
   if (state.unavailable)
@@ -414,14 +497,12 @@ function Payouts() {
         await backend.resetPayouts();
         toast("Payout setup cleared. Anything you've earned is still yours — set up again to withdraw it.");
       } else {
-        const out = await backend.setupPayouts(location.href);
-        // The account has to exist before Stripe will render a form for it, so this
-        // runs first either way. Then try to ask the questions here rather than send
-        // them away: `setHosted` keeps the link in hand for when that is not possible.
-        if (out.url && !out.preview) setHosted(out.url);
-        if (await openInPage()) return;
-        if (out.url && !out.preview) return void (location.href = out.url);
-        toast("Payouts set up.");
+        // The account has to exist before details can be attached to it, so this runs
+        // first and then the form opens here. Nobody is sent to Stripe: the account is
+        // created with no Stripe dashboard, which is what lets this site ask the
+        // questions and submit the answers itself.
+        await backend.setupPayouts(location.href);
+        setForm(true);
       }
       await look();
     } catch (err) {
@@ -440,28 +521,9 @@ function Payouts() {
         rather than taking each one separately.
       </p>
 
-      {inPage && (
-        <div className="pay-embed">
-          <p className="hint">
-            Stripe needs to know who it is paying before it can send money, so these questions are theirs and the
-            answers go straight to them. Nothing here is stored by us.
-          </p>
-          {/* Stripe's form lives in this element, in a frame it owns. */}
-          <div ref={mount} />
-          <div className="pay-do">
-            <button type="button" className="btn-link small" onClick={() => { setInPage(false); look(); }}>
-              Finish this later
-            </button>
-            {hosted && (
-              <a className="btn-link small" href={hosted}>
-                Open it on Stripe instead
-              </a>
-            )}
-          </div>
-        </div>
-      )}
+      {form && <PayoutForm onSave={save} onDone={() => { setForm(false); look(); }} country={state.country} name={state.name} />}
 
-      <div className="pay-state" hidden={inPage}>
+      <div className="pay-state" hidden={form}>
         <div className="pay-owed">
           <span className="pay-owed-n">{gbp(state.owed)}</span>
           <span className="pay-owed-l">{state.owed > 0 ? "yours to withdraw" : "nothing waiting"}</span>
