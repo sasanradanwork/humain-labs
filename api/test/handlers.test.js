@@ -12,6 +12,16 @@ const { CATEGORIES } = require("../src/lib/moderation");
 
 const seed = JSON.parse(fs.readFileSync(path.join(__dirname, "../scripts/seed-data.json"), "utf8"));
 const fresh = () => memoryRepo(seed);
+
+// Starting an experiment now needs payments configured and a card on file, because a
+// place taken for nothing becomes a reward owed to a person that nobody was charged
+// for. Tests about other things still have to get past that, so they use these.
+const BILL = require("../src/lib/billing").stubBilling();
+async function withCard(repo, userId) {
+  const r = (await repo.all("researchers")).find((x) => x.userId === userId);
+  if (r) await repo.upsert("researchers", { ...r, stripeCustomerId: "cus_test", cardPaymentMethodId: "pm_test" });
+  return r;
+}
 const user = (id) => ({ userId: id, provider: "aad", details: id + "@example.com" });
 const run = async (fn, ctx) => { try { return await fn(ctx); } catch (e) { return { status: e.status || 500, json: { error: e.message } }; } };
 async function verifiedProfile(repo, id, over = {}) {
@@ -244,7 +254,8 @@ test("what a posted study may still change, and what it may not", async () => {
 
   // But not once somebody is in the middle of the study on the strength of one.
   const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(s.id) })).json;
-  for (let i = 0; i < 2; i++) await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id } });
+  await withCard(repo, "u1");
+  for (let i = 0; i < 2; i++) await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id } , bill: BILL });
   const shrink = await edit({ participantsWanted: 0 });
   assert.equal(shrink.status, 400);
   assert.match(shrink.json.error, /already started/);
@@ -1123,16 +1134,17 @@ test("researchers move applicants through the stages, or withdraw them at eligib
   const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(s.json.id) })).json;
   const b = (await run(H.apply, { repo, principal: user("p2"), body: applyBody(s.json.id) })).json;
   // Only the study's researcher can move applicants
-  assert.equal((await run(H.advanceApplication, { repo, principal: user("p1"), params: { id: a.id } })).status, 403);
+  await withCard(repo, "u1");
+  assert.equal((await run(H.advanceApplication, { repo, principal: user("p1"), params: { id: a.id } , bill: BILL })).status, 403);
   // Approve moves one stage at a time
-  assert.equal((await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id } })).json.stage, 1);
-  assert.equal((await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id } })).json.stage, 2);
+  assert.equal((await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id } , bill: BILL })).json.stage, 1);
+  assert.equal((await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id } , bill: BILL })).json.stage, 2);
   assert.equal((await H.myApplications({ repo, principal: user("p1") })).json[0].stage, 2);
   // Rejecting at eligibility withdraws, and a withdrawn participant can't move on
   assert.equal((await run(H.rejectApplication, { repo, principal: user("u1"), params: { id: b.id } })).status, 200);
   const rows = (await run(H.studyApplicants, { repo, principal: user("u1"), params: { id: s.json.id } })).json;
   assert.equal(rows.find((r) => r.id === b.id).withdrawReason, "eligibility");
-  assert.equal((await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: b.id } })).status, 409);
+  assert.equal((await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: b.id } , bill: BILL })).status, 409);
   // Once in the experiment, eligibility can't be rejected any more
   assert.equal((await run(H.rejectApplication, { repo, principal: user("u1"), params: { id: a.id } })).status, 409);
 });
@@ -2517,7 +2529,8 @@ test("money follows the stages: held when the experiment starts, earned when it 
     await participant(repo, id);
     return (await run(H.apply, { repo, principal: user(id), body: applyBody(study.id) })).json;
   };
-  const step = (a) => run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id } });
+  await withCard(repo, "u1");
+  const step = (a) => run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id } , bill: BILL });
 
   // Confirming eligibility costs nothing — they can still be turned away at this point.
   const a = await join("p1");
@@ -2616,7 +2629,8 @@ test("finishing a study makes the money theirs; withdrawing is what sends it", a
   })).json;
   await participant(repo, "p1");
   const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(study.id) })).json;
-  const step = () => run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay });
+  await withCard(repo, "u1");
+  const step = () => run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay , bill: BILL });
   const mine = () => run(H.payoutState, { repo, principal: user("p1"), pay });
 
   // Before any of it: nothing earned, no account.
@@ -2678,7 +2692,8 @@ test("earning and being paid are separate: no bank details yet means owed, never
 
   // They finish the study without ever setting up payouts.
   let last;
-  for (let i = 0; i < 4; i++) last = await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay });
+  await withCard(repo, "u1");
+  for (let i = 0; i < 4; i++) last = await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay , bill: BILL });
   assert.equal(last.status, 200, "the researcher's step must not fail over the participant's paperwork");
 
   // Without payout details there is nothing to withdraw to, and saying so is better
@@ -2864,7 +2879,8 @@ test("the books do not double-charge when the same instruction arrives twice", a
     return studyMoney(await repo.where("ledger", "studyId", sid), await repo.get("studies", sid));
   };
 
-  await H.advanceApplication({ repo, principal: user("u-idem"), params: { id: "a-idem" } });
+  await withCard(repo, "u-idem");
+  await H.advanceApplication({ repo, principal: user("u-idem"), params: { id: "a-idem" }, bill: BILL });
   const once = await books();
   assert.equal(once.taken, 1);
   assert.equal(once.committed, 20);
@@ -2926,8 +2942,12 @@ test("a place is charged for as it is taken, and a decline takes no place", asyn
   assert.equal((await repo.where("ledger", "studyId", sid)).filter((e) => e.kind === "held").length, 1, "and no second place is recorded");
 });
 
-test("with no billing configured the site runs as it did before", async () => {
-  // Every deployment without a Stripe key, and every test that is not about money.
+test("with no billing configured, an experiment cannot start and nobody is promised money", async () => {
+  // This test used to assert the opposite: that a deployment with no Stripe key ran as
+  // it always had. It did run — and it quietly took places for nothing, completed
+  // studies, and marked rewards earned that no money had been collected for. Found in
+  // real data: a £20 reward sitting withdrawable with no charge behind it anywhere in
+  // Stripe, which a participant would have been told was theirs.
   const repo = fresh();
   await verifiedProfile(repo, "u-nobill", { handle: "h-nobill" });
   const study = await H.createStudy({
@@ -2935,9 +2955,23 @@ test("with no billing configured the site runs as it did before", async () => {
     body: { title: "No card needed", field: "Psychology", country: "United Kingdom", description: "A short task.", criteria: "Adults.", participantsWanted: 1, rewardEach: 20, closesAt: "2027-06-01", eligibilityStart: "2027-01-05", eligibilityEnd: "2027-01-10", experimentStart: "2027-01-12", experimentEnd: "2027-02-01", validationEnd: "2027-02-10", endDate: "2027-02-15" },
   });
   await repo.upsert("applications", { id: "a-nb", studyId: study.json.id, userId: "u-x", stage: 1, consent: true });
-  const moved = await H.advanceApplication({ repo, principal: user("u-nobill"), params: { id: "a-nb" }, bill: null });
-  assert.equal(moved.json.stage, 2);
+
+  const blocked = await run(H.advanceApplication, { repo, principal: user("u-nobill"), params: { id: "a-nb" }, bill: null });
+  assert.equal(blocked.status, 402);
+  // The researcher cannot fix this themselves, so it does not ask them to add a card.
+  assert.ok(!/add a payment card/i.test(blocked.json.error), "not their fault and not their fix");
+  assert.match(blocked.json.error, /can't take payments/i);
+
+  // Refused before anything is written: no place held, no ledger line, nothing owed.
+  const after = await repo.get("applications", "a-nb", study.json.id);
+  assert.equal(after.stage, 1, "the participant has not been started on anything");
+  assert.equal((await repo.where("ledger", "studyId", study.json.id)).length, 0, "no money recorded");
+  assert.equal((await repo.where("claims", "studyId", study.json.id)).length, 0, "no place taken");
+
+  // Everything that does not create an obligation still works.
   assert.equal((await H.billingState({ repo, principal: user("u-nobill"), bill: null })).json.billing, false);
+  const earlier = await run(H.advanceApplication, { repo, principal: user("u-nobill"), params: { id: "a-nb2" }, bill: null });
+  assert.equal(earlier.status, 404, "and an unrelated failure is still its own failure");
 });
 
 test("anyone can take away everything held about them, and nothing about anyone else", async () => {
@@ -3288,7 +3322,8 @@ test("a withdrawal that moves no money says so, instead of claiming £0.00 is on
   };
 
   await run(H.payoutSetup, { repo, principal: user("p-w1"), body: { returnUrl: "https://humainlabs.org/#/payouts" }, pay });
-  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u-w1"), params: { id: a.id }, pay });
+  await withCard(repo, "u-w1");
+  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u-w1"), params: { id: a.id }, pay , bill: BILL });
   assert.equal((await run(H.payoutState, { repo, principal: user("p-w1"), pay })).json.owed, 20, "earned and waiting");
 
   const tried = await run(H.payoutSweep, { repo, principal: user("p-w1"), pay });
@@ -3315,7 +3350,8 @@ test("payout setup can be started over, and the money survives it", async () => 
   await participant(repo, "p-rs");
   const a = (await run(H.apply, { repo, principal: user("p-rs"), body: applyBody(study.id) })).json;
   await run(H.payoutSetup, { repo, principal: user("p-rs"), body: { returnUrl: "https://humainlabs.org/#/payouts" }, pay });
-  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u-rs"), params: { id: a.id }, pay });
+  await withCard(repo, "u-rs");
+  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u-rs"), params: { id: a.id }, pay , bill: BILL });
 
   const before = (await repo.all("participants")).find((x) => x.userId === "p-rs");
   assert.ok(before.stripeAccountId);
@@ -4021,7 +4057,8 @@ test("the withdrawal carries the attempt the participant's account was opened un
   // Start again: a new account, and the attempt moves on with it.
   await run(H.payoutReset, { repo, principal: user("p1"), pay: wrapped });
   await run(H.payoutSetup, { repo, principal: user("p1"), body: { returnUrl: "https://humainlabs.org/#/participant" }, pay: wrapped });
-  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay: wrapped });
+  await withCard(repo, "u1");
+  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay: wrapped, bill: BILL });
 
   const out = await run(H.payoutSweep, { repo, principal: user("p1"), pay: wrapped });
   assert.equal(out.status, 200);
@@ -4158,4 +4195,88 @@ test("a participant is told their money is clearing, not told to add funds with 
   // The money is untouched either way.
   const book = await repo.where("ledger", "studyId", study.id);
   assert.equal(book.filter((e) => e.kind === "paid").length, 0, "nothing was recorded as sent");
+});
+
+test("a withdrawal refused by Stripe is really retried, not answered from its cache", async () => {
+  // Stripe stores the response to an idempotency key for a day and replays it, errors
+  // included. A withdrawal that failed once because the balance was short replayed that
+  // same failure on every later attempt — the dashboard showed "This is a replay of a
+  // previous request" — so topping the balance up changed nothing. Every attempt after
+  // a definite refusal needs a key of its own.
+  const { stubBilling } = require("../src/lib/billing");
+  const bill = stubBilling();
+  const repo = fresh();
+  const keys = [];
+  let balance = 0;
+  const pay = {
+    accountState: async () => ({ ready: true, submitted: true, needs: [] }),
+    sendReward: async ({ pence, tries, attempt, ref }) => {
+      keys.push(`xfer:${ref}:${attempt || 0}:${tries || 0}`);
+      if (balance < pence) {
+        const e = new Error("You have insufficient available funds in your Stripe account.");
+        e.status = 400;
+        throw e;
+      }
+      balance -= pence;
+      return { id: "tr_1", pence, at: new Date().toISOString() };
+    },
+  };
+  await verifiedProfile(repo, "u1");
+  await H.billingSetup({ repo, principal: user("u1"), bill });
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 1, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p1");
+  const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(study.id) })).json;
+  const who = (await repo.all("participants")).find((x) => x.userId === "p1");
+  await repo.upsert("participants", { ...who, stripeAccountId: "acct_x", payoutsReady: true });
+  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill });
+
+  // Nothing in the balance: the first attempt is refused.
+  assert.equal((await run(H.payoutSweep, { repo, principal: user("p1"), pay, bill })).status, 409);
+  // Still nothing: refused again, and on a different key, because Stripe would
+  // otherwise answer the second one from its memory of the first.
+  assert.equal((await run(H.payoutSweep, { repo, principal: user("p1"), pay, bill })).status, 409);
+  assert.notEqual(keys[0], keys[1], "a retry after a refusal must be a new request");
+
+  // Money arrives, and the next attempt goes through.
+  balance = 10000;
+  const paid = await run(H.payoutSweep, { repo, principal: user("p1"), pay, bill });
+  assert.equal(paid.status, 200, "topping up the balance has to be enough to fix it");
+  assert.equal(paid.json.paid, 20, "the whole reward");
+  assert.equal(paid.json.stillOwed, 0);
+  assert.equal(new Set(keys).size, keys.length, "every attempt had its own key");
+});
+
+test("a withdrawal whose reply never arrived keeps its key, so it cannot pay twice", async () => {
+  // The opposite case, and the reason the counter only moves on a refusal Stripe
+  // actually answered: a request that timed out might have moved the money.
+  const { stubBilling } = require("../src/lib/billing");
+  const bill = stubBilling();
+  const repo = fresh();
+  const keys = [];
+  const pay = {
+    accountState: async () => ({ ready: true, submitted: true, needs: [] }),
+    sendReward: async ({ tries, attempt, ref }) => {
+      keys.push(`xfer:${ref}:${attempt || 0}:${tries || 0}`);
+      // No status: the network gave up and nobody knows what Stripe did.
+      throw new Error("socket hang up");
+    },
+  };
+  await verifiedProfile(repo, "u1");
+  await H.billingSetup({ repo, principal: user("u1"), bill });
+  const study = (await run(H.createStudy, {
+    repo, principal: user("u1"),
+    body: { title: "Reading", description: "15 min", criteria: "18+", closesAt: soon(5), ...TL(), participantsWanted: 1, rewardEach: 20 },
+  })).json;
+  await participant(repo, "p1");
+  const a = (await run(H.apply, { repo, principal: user("p1"), body: applyBody(study.id) })).json;
+  const who = (await repo.all("participants")).find((x) => x.userId === "p1");
+  await repo.upsert("participants", { ...who, stripeAccountId: "acct_x", payoutsReady: true });
+  for (let i = 0; i < 4; i++) await run(H.advanceApplication, { repo, principal: user("u1"), params: { id: a.id }, pay, bill });
+
+  await run(H.payoutSweep, { repo, principal: user("p1"), pay, bill });
+  await run(H.payoutSweep, { repo, principal: user("p1"), pay, bill });
+  assert.equal(keys[0], keys[1], "an unknown outcome has to collapse onto the first request");
 });

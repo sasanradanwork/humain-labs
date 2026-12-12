@@ -2232,7 +2232,23 @@ async function billingForget({ repo, principal, bill }) {
 }
 
 async function chargeForPlace({ repo, bill, study, application, pence }) {
-  if (!bill) return { charged: false, why: "no-billing" };
+  // No payments configured on this deployment means no experiment can start.
+  //
+  // This used to return quietly and let the place be taken for nothing. That was how
+  // the site worked before billing existed, and it leaves a trail behind it: the place
+  // is held, the study completes, the reward is marked earned, and a participant is
+  // owed money that was never collected from anybody. Found exactly that way — a £20
+  // reward sitting withdrawable with no charge behind it anywhere in Stripe.
+  //
+  // Refusing here is the last moment it can be refused for free: nobody has started
+  // the experiment yet, so nobody is out of pocket. A researcher cannot fix this
+  // themselves, so the message does not ask them to; whoever runs the site has to set
+  // the Stripe keys, and /api/health reports whether they are there.
+  if (!bill)
+    throw new HttpError(
+      402,
+      "This site can't take payments at the moment, so experiments can't be started. Nobody has been charged and nothing has been lost — please get in touch, and we'll sort it out."
+    );
   const owner = study && (await repo.get("researchers", study.researcherId));
   if (!owner || !owner.stripeCustomerId || !owner.cardPaymentMethodId)
     throw new HttpError(402, "Add a payment card before taking on participants. Your card is charged for each place as it is taken, never before.");
@@ -2952,6 +2968,8 @@ async function payEarned(repo, pay, application, now = Date.now(), bill = null) 
       // Which account this is going to, so a new one after a reset is a new request.
       attempt: Number(who.payoutAttempt) || 0,
       sourceTransaction: source,
+      // Which attempt this is, so a retry after a definite failure is a new request.
+      tries: Number(held && held.tries) || 0,
       note: "HumAIn Labs study reward",
     });
     await addEntry(repo, {
@@ -2961,6 +2979,20 @@ async function payEarned(repo, pay, application, now = Date.now(), bill = null) 
     });
     return { paid: true, pence: owed };
   } catch (err) {
+    // A refusal Stripe answered is a refusal we can trust: the money did not move, and
+    // the next attempt needs a key of its own or Stripe will replay this very answer
+    // for the next day rather than trying again. A reply that never arrived is the
+    // opposite — it might mean the transfer went through — so that one keeps its key
+    // and collapses onto the original.
+    const definite = Number(err.status) >= 400 && Number(err.status) < 500;
+    if (definite && held) {
+      try {
+        await addEntry(repo, { ...held, tries: (Number(held.tries) || 0) + 1 });
+      } catch {
+        // Worth trying, not worth failing the withdrawal over: the worst case is the
+        // same key again, which is where this started.
+      }
+    }
     // Stripe refusing is not the researcher's problem and must not undo the stage.
     return { paid: false, why: "stripe-error", error: err.message };
   }

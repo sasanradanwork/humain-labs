@@ -66,7 +66,7 @@ export function feeBreakdown(participantsWanted, rewardEach) {
 export const ENTRY_KINDS = ["held", "released", "returned", "paid"];
 
 /** One entry. Amounts are in pence, because that is what they are added in. */
-export function entry({ kind, studyId, applicationId, reward, fee = 0, at, note = "", paymentId = "", chargeId = "" }) {
+export function entry({ kind, studyId, applicationId, reward, fee = 0, at, note = "", paymentId = "", chargeId = "", tries = 0 }) {
   if (!ENTRY_KINDS.includes(kind)) throw new Error(`Unknown ledger entry: ${kind}`);
   return {
     kind,
@@ -87,6 +87,15 @@ export function entry({ kind, studyId, applicationId, reward, fee = 0, at, note 
     // finishes on Monday cannot be paid until Wednesday — in production as much as in
     // testing. Keeping the id here is what lets the payout name its source later.
     chargeId: String(chargeId || ""),
+    // How many times sending this reward has definitely failed.
+    //
+    // Stripe stores the response to an idempotency key for a day and replays it, errors
+    // included. So a withdrawal that failed once because the balance was short replayed
+    // that same failure on every later attempt, even after the balance was topped up —
+    // the request was never really made again. Counting definite failures gives the
+    // next attempt a key of its own. Only definite ones: a reply that never arrived
+    // might mean the money moved, and that retry has to collapse onto the original.
+    tries: Math.max(0, Math.trunc(Number(tries) || 0)),
   };
 }
 
