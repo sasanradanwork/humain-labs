@@ -500,7 +500,7 @@ export default function App() {
             </a>
           </nav>
           <p className="small soft footer-legal">
-            © {new Date().getFullYear()} {SITE.legalName} · Company number {SITE.companyNumber}
+            © {new Date().getFullYear()} {SITE.legalName} · {SITE.shortAddress} · Company number {SITE.companyNumber}
           </p>
         </div>
       </footer>

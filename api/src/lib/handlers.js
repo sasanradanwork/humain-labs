@@ -1523,7 +1523,15 @@ async function putParticipant({ repo, principal, body }) {
     id, userId: principal.userId,
     name: V.str(b.name, "Full name", { required: true, max: 120 }),
     email: V.email(b.email, "Email", { required: true }),
-    age: V.int(b.age, "Age", { min: 16, max: 120, required: true }),
+    // Eighteen, not sixteen.
+    //
+    // Rewards are paid through Stripe, which will not send money to someone without
+    // verifying who they are, and that floor is eighteen here. A sixteen-year-old could
+    // take part in a paid study and earn a reward they could never withdraw — money
+    // promised to a child that the platform had no way to hand over. One age for taking
+    // part and another for being paid is not a rule anybody could have guessed from the
+    // site, so there is one age.
+    age: V.int(b.age, "Age", { min: 18, max: 120, required: true }),
     country: V.choice(b.country, "Country", COUNTRY_NAMES, { required: true }),
     // What studies screen on. All optional: a blank answer means we do not know,
     // which is treated differently from not qualifying, and "Prefer not to say" is

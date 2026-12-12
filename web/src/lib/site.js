@@ -4,7 +4,12 @@ export const SITE = {
   name: "HumAIn Labs",
   legalName: "HumAIn Labs",
   companyNumber: "17557713",
-  address: "[Registered office address]",
+  // The registered office in full, as Companies House holds it. A UK company has to
+  // publish this, so the legal pages use it exactly.
+  address: "Unit 82a James Carter Road, Mildenhall, Bury St. Edmunds, England, IP28 7DE",
+  // The short form for the footer, where the full address would crowd out everything
+  // else. The legal pages carry the version that has to be complete.
+  shortAddress: "Suffolk, England",
   linkedin: "https://www.linkedin.com/company/humainlabs",
   x: "https://x.com/HumAInLabsltd",
   instagram: "https://www.instagram.com/humainlabs",

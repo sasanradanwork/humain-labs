@@ -65,7 +65,9 @@ const list = (v, allowed) => {
 
 const age = (v) => {
   const n = Math.floor(Number(v));
-  return Number.isFinite(n) && n >= 16 && n <= 120 ? n : null;
+  // Eighteen is the floor everywhere: a reward cannot be paid to anyone younger,
+  // because Stripe will not send money to someone it cannot verify.
+  return Number.isFinite(n) && n >= 18 && n <= 120 ? n : null;
 };
 
 /**

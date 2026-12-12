@@ -1,7 +1,7 @@
 
 :root{
   --paper:#EFF3FB; --paper-2:#E4EAF6; --card:#FFFFFF; --ink:#101828; --ink-soft:#5B6475; --field:#EDF1FA;
-  --line:#DDE1EC; --blue:#1C39BB; --blue-deep:#101F6E; --blue-tint:#E9EBFA; --on-blue:#FFFFFF; --green:#1E8A4C; --green-tint:#E3F4EA; --amber:#B06A00; --amber-tint:#FCF0DC; --gold:#B8860B; --gold-tint:#FBF3D9; --purple:#6A2FB5; --purple-tint:#F0E8FB; --silver:#6B7280; --silver-tint:#EEF0F4;
+  --line:#DDE1EC; --blue:#1C39BB; --blue-deep:#101F6E; --blue-tint:#E9EBFA; --on-blue:#FFFFFF; --green:#1E8A4C; --green-tint:#E3F4EA; --green-ink:#187040; --amber:#B06A00; --amber-tint:#FCF0DC; --gold:#B8860B; --gold-tint:#FBF3D9; --purple:#6A2FB5; --purple-tint:#F0E8FB; --silver:#6B7280; --silver-tint:#EEF0F4;
   --map-land:#DCE0EA; --map-hit:#AEB9EE; --overlay:rgba(16,24,40,.5);
   --t0b:#E9EBFA; --t0f:#1C39BB; --t1b:#E3F0EF; --t1f:#0F6E6E; --t2b:#EEEAF8; --t2f:#5B3FA8;
   --t3b:#E6ECF6; --t3f:#23408E; --t4b:#ECEEF2; --t4f:#3D4A5C;
@@ -22,7 +22,7 @@
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
     --paper:#0A0E19; --paper-2:#1B2338; --card:#141B2C; --ink:#E7EAF3; --ink-soft:#A1A9BC;
-    --line:#2A3350; --blue:#93A5FF; --blue-deep:#BCC7FF; --blue-tint:#1D2648; --on-blue:#0E1322; --green:#4ADE80; --green-tint:#14301F; --amber:#F5B041; --amber-tint:#3A2A10; --gold:#E9C46A; --gold-tint:#3A3216; --purple:#C4A6FF; --purple-tint:#2A1D45; --silver:#B7BFCC; --silver-tint:#262B38;
+    --line:#2A3350; --blue:#93A5FF; --blue-deep:#BCC7FF; --blue-tint:#1D2648; --on-blue:#0E1322; --green:#4ADE80; --green-tint:#14301F; --green-ink:#4ADE80; --amber:#F5B041; --amber-tint:#3A2A10; --gold:#E9C46A; --gold-tint:#3A3216; --purple:#C4A6FF; --purple-tint:#2A1D45; --silver:#B7BFCC; --silver-tint:#262B38;
     --edge:color-mix(in oklab, #FFFFFF 8%, transparent); --lift:0 16px 30px -24px rgba(0,0,0,.9);
   --field:#1B2338; --wash:#1E2740; --wash-2:#27314E;
   --ring:color-mix(in oklab, var(--blue) 42%, transparent);
@@ -41,7 +41,7 @@
 }
 :root[data-theme="dark"]{
   --paper:#0A0E19; --paper-2:#1B2338; --card:#141B2C; --ink:#E7EAF3; --ink-soft:#A1A9BC;
-  --line:#2A3350; --blue:#93A5FF; --blue-deep:#BCC7FF; --blue-tint:#1D2648; --on-blue:#0E1322; --green:#4ADE80; --green-tint:#14301F; --amber:#F5B041; --amber-tint:#3A2A10; --gold:#E9C46A; --gold-tint:#3A3216; --purple:#C4A6FF; --purple-tint:#2A1D45; --silver:#B7BFCC; --silver-tint:#262B38;
+  --line:#2A3350; --blue:#93A5FF; --blue-deep:#BCC7FF; --blue-tint:#1D2648; --on-blue:#0E1322; --green:#4ADE80; --green-tint:#14301F; --green-ink:#4ADE80; --amber:#F5B041; --amber-tint:#3A2A10; --gold:#E9C46A; --gold-tint:#3A3216; --purple:#C4A6FF; --purple-tint:#2A1D45; --silver:#B7BFCC; --silver-tint:#262B38;
   --edge:color-mix(in oklab, #FFFFFF 8%, transparent); --lift:0 16px 30px -24px rgba(0,0,0,.9);
   --field:#1B2338; --wash:#1E2740; --wash-2:#27314E;
   --ring:color-mix(in oklab, var(--blue) 42%, transparent);
@@ -769,7 +769,7 @@ header .avatar{color:#FFFFFF}
 @media (prefers-reduced-motion:reduce){ .flow-ico,.flow-chev{transition:none} }
 
 /* The header keeps the homepage navy on every page. Its menu, signed-in block and buttons use fixed colours, so the theme never changes them. */
-header,header nav,.menu-extra{--paper:#1B2447;--paper-2:#222C54;--card:#1B2447;--ink:#E7EAF3;--ink-soft:#B4BCE0;--line:#2A3566;--blue:#93A5FF;--blue-tint:#1D2648;--blue-deep:#BCC7FF;--on-blue:#0E1322;--green:#4ADE80;--green-tint:#14301F;--amber:#F5B041;--amber-tint:#3A2A10;--logo-ink:#E7EAF3;--logo-acc:#93A5FF;--logo-bg:#1B2447;--ok-bg:#12301F;--ok-ink:#6FD19B;--navy:#1B2447}
+header,header nav,.menu-extra{--paper:#1B2447;--paper-2:#222C54;--card:#1B2447;--ink:#E7EAF3;--ink-soft:#B4BCE0;--line:#2A3566;--blue:#93A5FF;--blue-tint:#1D2648;--blue-deep:#BCC7FF;--on-blue:#0E1322;--green:#4ADE80;--green-tint:#14301F;--green-ink:#4ADE80;--amber:#F5B041;--amber-tint:#3A2A10;--logo-ink:#E7EAF3;--logo-acc:#93A5FF;--logo-bg:#1B2447;--ok-bg:#12301F;--ok-ink:#6FD19B;--navy:#1B2447}
 header{background:#1B2447;border-bottom-color:rgba(147,165,255,.18);color:var(--ink)}
 header nav{background:#1B2447;border-color:rgba(147,165,255,.18)}
 header nav a{color:#B4BCE0}
@@ -1508,10 +1508,20 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .ppt-stamps{display:flex;gap:8px;flex-wrap:wrap;margin-top:15px}
 
 /* How far the checks have got, as one marking: a level cap and what it stands for. */
-.vlvl{display:inline-flex;align-items:stretch;border-radius:8px;overflow:hidden;
-  background:var(--paper-2);font-size:.74rem;line-height:1.35;white-space:nowrap}
-.vlvl b{position:relative;display:flex;align-items:center;padding:.26rem .6rem;font-weight:700;
-  letter-spacing:.04em;font-size:.72rem;white-space:nowrap;overflow:hidden;
+/* The two halves share one line box, so they sit on one baseline.
+   They used to be flex items, each centring its own line box. The left half is
+   monospace and the right is the body face, and a font places its baseline at its own
+   height within a line box — so the two texts landed at different heights, by about a
+   pixel here and more on Windows, where the monospace fallback is a different font
+   again. That is why this is not a nudge: any pixel correction would be right on one
+   machine and wrong on the next. Laid out as inline text, the baseline is shared by
+   definition, whatever fonts the machine happens to have.
+   The vertical padding paints the two backgrounds past the line box and the pill clips
+   them, which is what keeps both colours full height. */
+.vlvl{display:inline-block;border-radius:8px;overflow:hidden;
+  background:var(--paper-2);font-size:.74rem;line-height:2.15;white-space:nowrap}
+.vlvl b{position:relative;display:inline;padding:.7rem .6rem;font-weight:700;
+  letter-spacing:.04em;font-size:.72rem;white-space:nowrap;
   font-family:ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;
   background:var(--ink-soft);color:var(--card)}
 /* A light sweeping across the marking, the way it catches a foil stamp when you tilt it.
@@ -1522,7 +1532,7 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .vlvl:hover b::after{animation:vlvl-shine .75s ease-out}
 @keyframes vlvl-shine{ from{left:-60%;opacity:1} to{left:115%;opacity:1} }
 @media (prefers-reduced-motion:reduce){ .vlvl:hover b::after{animation:none} }
-.vlvl > span{display:flex;align-items:center;padding:.26rem .6rem;color:var(--ink-soft)}
+.vlvl > span{display:inline;padding:.7rem .6rem;color:var(--ink-soft)}
 .vlvl-1{background:var(--blue-tint)}
 .vlvl-1 b{background:var(--blue);color:var(--on-blue)}
 .vlvl-1 > span{color:var(--blue)}
@@ -1535,7 +1545,14 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
    white on deep purple in light mode, near-black on light purple in dark. */
 .vlvl-3{background:var(--purple-tint)}
 .vlvl-3 b{background:var(--purple);color:var(--card)}
-.vlvl-2 > span{color:var(--green)}
+/* Not var(--green): the mid green on its own tint comes to 3.84:1, under the 4.5:1
+   that text this size needs. A darker green for the wording only, so the badge colour
+   itself is unchanged. The dark theme's green already clears it, so there the two are
+   the same value. */
+.vlvl-2 > span{color:var(--green-ink)}
+/* The top rung's wording was the one left in the default grey, so it read as the least
+   emphatic of the three rather than the most. */
+.vlvl-3 > span{color:var(--purple)}
 
 /* What the record amounts to: a quiet line of facts, not a row of big numbers. */
 /* The base zone below the data page: what the record amounts to, in one quiet line. */

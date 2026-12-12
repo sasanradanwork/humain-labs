@@ -3829,9 +3829,14 @@ test("no address printed on the site points at a domain that cannot receive mail
   for (const bad of [".example", "example.com", "@humain.example"]) {
     assert.ok(!src.includes(bad), `site.js still contains ${bad}`);
   }
-  // And the one placeholder that cannot be guessed is still marked, so it is not
-  // mistaken for a real value.
-  assert.match(src, /\[Registered office address\]/, "the registered office is still to fill in");
+  // The registered office is now filled in, and it has to stay filled in: a UK company
+  // publishes it, and an empty one on a legal page is worse than no page.
+  assert.ok(!/\[Registered office address\]/.test(src), "the registered office is no longer a placeholder");
+  assert.match(src, /address:\s*"[^"[\]]{8,}"/, "and it is a real address, not a blank or a marker");
+  // The legal pages must carry the registered office in full; the footer's short form
+  // is a different value and must not quietly become the one on the legal pages.
+  assert.match(src, /address:\s*"Unit 82a James Carter Road[^"]*IP28 7DE"/, "the legal address is the complete one");
+  assert.match(src, /shortAddress:\s*"[^"[\]]{4,}"/, "and the footer has its own short form");
 });
 
 test("every call the handlers make on the payout service exists on the real one", () => {
@@ -4279,4 +4284,32 @@ test("a withdrawal whose reply never arrived keeps its key, so it cannot pay twi
   await run(H.payoutSweep, { repo, principal: user("p1"), pay, bill });
   await run(H.payoutSweep, { repo, principal: user("p1"), pay, bill });
   assert.equal(keys[0], keys[1], "an unknown outcome has to collapse onto the first request");
+});
+
+test("one age for taking part and being paid: eighteen", async () => {
+  // These were different — sixteen to apply, eighteen to withdraw — so somebody of
+  // sixteen could finish a paid study and earn a reward they could never collect.
+  // Money promised to a child that the platform had no way to hand over.
+  const repo = fresh();
+  const save = (age) => run(H.putParticipant, { repo, principal: user("u-age"), body: { name: "Pat Person", email: "pat@example.com", age, country: "United Kingdom" } });
+
+  assert.equal((await save(16)).status, 400, "sixteen cannot be paid, so sixteen cannot take part");
+  assert.equal((await save(17)).status, 400);
+  assert.equal((await save(18)).status, 201, "and eighteen is accepted");
+
+  // And the age a study filters on agrees with it, rather than quietly allowing less.
+  // Read from the source of both copies, because the browser has its own and the two
+  // drifting apart is how a rule ends up meaning different things on each side.
+  for (const f of ["../src/lib/eligibility.js", "../../web/src/lib/eligibility.js"]) {
+    const src = fs.readFileSync(path.join(__dirname, f), "utf8");
+    assert.match(src, /n >= 18 && n <= 120/, `${f} still lets someone younger through`);
+  }
+});
+
+test("the site and the privacy policy agree about age", () => {
+  // A policy that says sixteen while the form says eighteen is the kind of thing nobody
+  // notices until somebody is turned away by a rule they were never told.
+  const legal = fs.readFileSync(path.join(__dirname, "../../web/src/pages/legal.jsx"), "utf8");
+  assert.match(legal, /at least 18 to apply/, "the policy states the real floor");
+  assert.ok(!/at least 16|under 16/.test(legal), "and nothing still says sixteen");
 });

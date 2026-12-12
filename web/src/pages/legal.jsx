@@ -148,6 +148,21 @@ export function Privacy() {
           ORCID iD, if you add one, is stored and displayed as an identifier; we do not fetch anything from it.
         </li>
         <li>
+          <strong>Paying for places.</strong> If you are a researcher, we store an identifier for your customer record at Stripe, an identifier for your
+          saved card, and the card's brand, last four digits and expiry date. We never see or hold your full card number — it goes from your browser
+          straight to Stripe.
+        </li>
+        <li>
+          <strong>Being paid.</strong> If you are a participant taking a reward, we ask for your name, home address, date of birth and bank details, and
+          we send them to Stripe so it can confirm who it is paying. Stripe requires this by law before it will send anyone money. Your sort code and
+          account number never reach us: your browser sends them to Stripe, which returns a token, and the token is all we hold. We also record the date,
+          the IP address and the browser you used when you accepted Stripe's recipient agreement, because Stripe needs evidence of who agreed and when.
+        </li>
+        <li>
+          <strong>Payment records.</strong> What was charged, what was earned and what was sent, with the study and application it relates to, and the
+          identifiers Stripe gives each payment.
+        </li>
+        <li>
           <strong>Site preferences and cookies.</strong> We store your light or dark mode choice in your browser. We use only the session cookies that
           keep you signed in. We don't use advertising or tracking cookies.
         </li>
@@ -158,6 +173,11 @@ export function Privacy() {
         <li>To run the service you ask for, such as sending an application or publishing a profile (contract).</li>
         <li>To send your application to the researcher, where you have agreed to be contacted (consent, which you can withdraw at any time).</li>
         <li>To verify researchers, keep the site secure and prevent misuse (legitimate interests).</li>
+        <li>To charge for places on a study and to pay participants their rewards (contract).</li>
+        <li>
+          To meet the identity checks Stripe must carry out before sending anyone money, and to keep the financial records a company is required to keep
+          (legal obligation).
+        </li>
         <li>Where the law requires us to keep or disclose information (legal obligation).</li>
       </ul>
 
@@ -191,6 +211,14 @@ export function Privacy() {
         <li>Participant applications: [set the period, for example 12 months after the study closes]. Then they are deleted.</li>
         <li>Researcher profiles, groups and studies: until you delete them or close your account.</li>
         <li>Verification codes: deleted when they expire or are used.</li>
+        <li>
+          Payment and payout records: kept while we are required to keep financial records. [Confirm the period — UK companies are generally required to
+          keep accounting records for six years.]
+        </li>
+        <li>
+          Identity details given for a payout: held by Stripe, not by us, for as long as your payout account exists. Closing it is done through us or
+          through Stripe; ask us and we will tell you how.
+        </li>
         <li>Server logs: [set the period].</li>
       </ul>
 
@@ -201,10 +229,10 @@ export function Privacy() {
         Information Commissioner's Office at ico.org.uk.
       </p>
 
-      <h2>7. Participants and under-18s</h2>
+      <h2>7. Participants and age</h2>
       <p>
-        Participants must be at least 16 to apply. Some studies require adults. Researchers set each study's eligibility. We don't knowingly collect
-        information from anyone under 16. If you think we have, contact us and we'll delete it.
+        Participants must be at least 18 to apply. Researchers set any further eligibility for their own studies. We don't knowingly collect information
+        from anyone under 18. If you think we have, contact us and we'll delete it.
       </p>
 
       <h2>8. Research data</h2>
