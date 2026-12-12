@@ -1508,20 +1508,19 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .ppt-stamps{display:flex;gap:8px;flex-wrap:wrap;margin-top:15px}
 
 /* How far the checks have got, as one marking: a level cap and what it stands for. */
-/* The two halves share one line box, so they sit on one baseline.
-   They used to be flex items, each centring its own line box. The left half is
-   monospace and the right is the body face, and a font places its baseline at its own
-   height within a line box — so the two texts landed at different heights, by about a
-   pixel here and more on Windows, where the monospace fallback is a different font
-   again. That is why this is not a nudge: any pixel correction would be right on one
-   machine and wrong on the next. Laid out as inline text, the baseline is shared by
-   definition, whatever fonts the machine happens to have.
-   The vertical padding paints the two backgrounds past the line box and the pill clips
-   them, which is what keeps both colours full height. */
-.vlvl{display:inline-block;border-radius:8px;overflow:hidden;
-  background:var(--paper-2);font-size:.74rem;line-height:2.15;white-space:nowrap}
-.vlvl b{position:relative;display:inline;padding:.7rem .6rem;font-weight:700;
-  letter-spacing:.04em;font-size:.72rem;white-space:nowrap;
+/* Two halves of one pill, each filling its full height.
+   The halves are flex items so their backgrounds are always the same height as the
+   pill, whatever fonts the machine has — laying them out as inline text instead made
+   the fill depend on each font's em box, and the left half came up short.
+   Their texts are aligned by giving both the same font-size and the same line-height,
+   so each centres an identical box. The left half is monospace and the right is the
+   body face, and a font sets its baseline at its own height inside that box, so this
+   is what closes the gap rather than a pixel nudge — a nudge would be right on one
+   machine and wrong on the next. */
+.vlvl{display:inline-flex;align-items:stretch;border-radius:8px;overflow:hidden;
+  background:var(--paper-2);font-size:.73rem;line-height:1.5;white-space:nowrap}
+.vlvl b{position:relative;display:flex;align-items:center;padding:.3rem .6rem;font-weight:700;
+  letter-spacing:.04em;font-size:.73rem;line-height:1.5;white-space:nowrap;overflow:hidden;
   font-family:ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;
   background:var(--ink-soft);color:var(--card)}
 /* A light sweeping across the marking, the way it catches a foil stamp when you tilt it.
@@ -1532,7 +1531,7 @@ h3.sub{font-size:.95rem;margin:18px 0 8px;color:var(--ink-soft);font-weight:600}
 .vlvl:hover b::after{animation:vlvl-shine .75s ease-out}
 @keyframes vlvl-shine{ from{left:-60%;opacity:1} to{left:115%;opacity:1} }
 @media (prefers-reduced-motion:reduce){ .vlvl:hover b::after{animation:none} }
-.vlvl > span{display:inline;padding:.7rem .6rem;color:var(--ink-soft)}
+.vlvl > span{display:flex;align-items:center;padding:.3rem .6rem;font-size:.73rem;line-height:1.5;color:var(--ink-soft)}
 .vlvl-1{background:var(--blue-tint)}
 .vlvl-1 b{background:var(--blue);color:var(--on-blue)}
 .vlvl-1 > span{color:var(--blue)}
